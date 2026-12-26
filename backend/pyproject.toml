@@ -11,7 +11,7 @@ dependencies = [
     "granian[uvloop]>=2.8.10",
     "msgspec>=0.23.0",
     "prometheus-client>=0.27.0",
-    "timetable-sync-api",
+    "timetable",
     "valkey-glide>=2.7.0",
 ]
 
@@ -77,7 +77,7 @@ required-version = "~=0.10"
 default-groups = ["dev", "nox"]
 
 [tool.uv.sources]
-timetable-sync-api = { path = "../timetable", editable = true }
+timetable = { path = "../timetable", editable = true }
 
 [tool.pyright]
 pythonVersion = "3.15"
