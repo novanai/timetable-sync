@@ -73,6 +73,7 @@ convention = "numpy"
 
 [tool.uv]
 required-version = "~=0.10"
+default-groups = ["dev", "nox"]
 
 [tool.pyright]
 pythonVersion = "3.15"

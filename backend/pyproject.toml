@@ -2,17 +2,17 @@
 name = "timetable-sync-backend"
 description = "TimetableSync API"
 version = "v3.2.0"
-requires-python = ">=3.13"
+requires-python = ">=3.15"
 license = "MIT"
 authors = [{ name = "nova" }]
 dependencies = [
-    "aiohttp>=3.13.3",
-    "fastapi[standard]>=0.135.0",
-    "granian[uvloop]>=2.7.2",
-    "msgspec>=0.20.0",
-    "prometheus-client>=0.25.0",
+    "aiohttp>=3.14.5",
+    "fastapi[standard]>=0.168.5",
+    "granian[uvloop]>=2.8.10",
+    "msgspec>=0.23.0",
+    "prometheus-client>=0.27.0",
     "timetable-sync-api",
-    "valkey-glide>=2.2.7",
+    "valkey-glide>=2.7.0",
 ]
 
 [project.urls]
@@ -20,17 +20,17 @@ Repository = "https://github.com/novanai/timetable-sync"
 
 [dependency-groups]
 dev = [
-    "pyright>=1.1.408",
-    "ruff>=0.15.4",
-    "uv>=0.10.7",
+    "pyright>=1.1.414",
+    "ruff>=0.17.8",
+    "uv>=0.14.0",
 ]
 nox = [
-    "nox>=2026.2.9",
+    "nox>=2026.12.24",
 ]
 
 [tool.ruff]
 include = ["./src/*.py", "noxfile.py"]
-target-version = "py313"
+target-version = "py315"
 
 [tool.ruff.format]
 docstring-code-format = true
@@ -74,10 +74,11 @@ convention = "numpy"
 
 [tool.uv]
 required-version = "~=0.10"
+default-groups = ["dev", "nox"]
 
 [tool.uv.sources]
-timetable-sync-api = { git = "https://github.com/novanai/timetable-sync-api" }
+timetable-sync-api = { path = "../api", editable = true }
 
 [tool.pyright]
-pythonVersion = "3.13"
+pythonVersion = "3.15"
 typeCheckingMode = "strict"
