@@ -9,10 +9,10 @@ import msgspec
 from rapidfuzz import fuzz, process
 from rapidfuzz import utils as fuzz_utils
 
-from src import __version__, models, utils
+from timetable import __version__, models, utils
 
 if typing.TYPE_CHECKING:
-    from src import cache as cache_
+    from timetable import cache as cache_
 
 logger = logging.getLogger(__name__)
 

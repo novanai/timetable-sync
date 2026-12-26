@@ -1429,6 +1429,7 @@ wheels = [
 
 [[package]]
 name = "timetable-sync-api"
+version = "3.0.0"
 source = { editable = "../timetable" }
 dependencies = [
     { name = "aiohttp" },

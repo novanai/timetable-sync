@@ -7,10 +7,10 @@ import re
 import typing
 from uuid import UUID
 
-from src import __version__, models
+from timetable import __version__, models
 
 if typing.TYPE_CHECKING:
-    from src import api as api_
+    from timetable import api as api_
 
 
 logger = logging.getLogger(__name__)
