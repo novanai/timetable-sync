@@ -570,6 +570,7 @@ wheels = [
 [[package]]
 name = "timetable-sync-api"
 source = { virtual = "." }
+default-groups = ["dev", "nox"]
 dependencies = [
     { name = "aiohttp" },
     { name = "icalendar" },

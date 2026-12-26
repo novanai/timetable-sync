@@ -1,8 +1,8 @@
 import asyncio
-import datetime
 import logging
 import typing
-from uuid import UUID
+lazy import datetime as dt
+lazy from uuid import UUID
 
 import aiohttp
 import msgspec
@@ -319,8 +319,8 @@ class API:
         self,
         category_type: models.CategoryType,
         item_identities: list[UUID],
-        start: datetime.datetime | None = None,
-        end: datetime.datetime | None = None,
+        start: dt.datetime | None = None,
+        end: dt.datetime | None = None,
         cache: bool | None = None,
     ) -> list[models.CategoryItemTimetable]:
         """Fetch the timetable for item_identities belonging to category_type.
@@ -392,8 +392,8 @@ class API:
     async def get_category_item_timetable(
         self,
         item_identity: UUID,
-        start: datetime.datetime | None = None,
-        end: datetime.datetime | None = None,
+        start: dt.datetime | None = None,
+        end: dt.datetime | None = None,
     ) -> models.CategoryItemTimetable | None:
         """Get the timetable for item_identity.
 

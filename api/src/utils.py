@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import collections
-import datetime
+import datetime as dt
 import logging
 import re
 import typing
@@ -43,7 +43,7 @@ def parse_weeks(weeks: str) -> list[int]:
 
 
 # TODO: this might need to include summer dates for those modules?
-def default_year_start_end_dates() -> tuple[datetime.datetime, datetime.datetime]:
+def default_year_start_end_dates() -> tuple[dt.datetime, dt.datetime]:
     """Get default start and end dates for the academic year.
 
     * Default start date: Aug 1
@@ -54,21 +54,21 @@ def default_year_start_end_dates() -> tuple[datetime.datetime, datetime.datetime
     tuple[datetime.datetime, datetime.datetime]
         The start and end dates.
     """
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = dt.datetime.now(dt.timezone.utc)
     start_year = now.year if now.month >= 8 else now.year - 1
     end_year = now.year + 1 if now.month >= 8 else now.year
-    start = datetime.datetime(start_year, 8, 1, tzinfo=datetime.timezone.utc)
-    end = datetime.datetime(end_year, 5, 1, tzinfo=datetime.timezone.utc)
+    start = dt.datetime(start_year, 8, 1, tzinfo=dt.timezone.utc)
+    end = dt.datetime(end_year, 5, 1, tzinfo=dt.timezone.utc)
     return (start, end)
 
 
 # TODO: rename to something that makes sense
 def calc_start_end_range(
-    start: datetime.datetime | None = None, end: datetime.datetime | None = None
-) -> tuple[datetime.datetime, datetime.datetime]:
+    start: dt.datetime | None = None, end: dt.datetime | None = None
+) -> tuple[dt.datetime, dt.datetime]:
     start_default, end_default = default_year_start_end_dates()
-    start = (start or start_default).astimezone(datetime.UTC)
-    end = (end or end_default).astimezone(datetime.UTC)
+    start = (start or start_default).astimezone(dt.UTC)
+    end = (end or end_default).astimezone(dt.UTC)
 
     # TODO: is this warning necessary?
     if not (start_default <= start <= end_default) or not (
@@ -136,8 +136,8 @@ async def resolve_to_category_items(
 
 async def gather_events(
     group_identities: dict[models.CategoryType, list[UUID]],
-    start_date: datetime.datetime | None,
-    end_date: datetime.datetime | None,
+    start_date: dt.datetime | None,
+    end_date: dt.datetime | None,
     api: api_.API,
 ) -> list[models.Event]:
     timetables_to_fetch: dict[models.CategoryType, list[UUID]] = (
@@ -211,7 +211,7 @@ def title_case(text: str) -> str:
 
 
 def to_ics_file(events: list[models.Event]) -> bytes:
-    def format_datetime(dt: datetime.datetime) -> str:
+    def format_datetime(dt: dt.datetime) -> str:
         """Format datetime for ics format. This assumes the datetime is in UTC."""
         return dt.strftime("%Y%m%dT%H%M%SZ")
 
@@ -231,23 +231,23 @@ def to_ics_file(events: list[models.Event]) -> bytes:
         "VERSION:2.0\n",
         "METHOD:PUBLISH\n",
         f"PRODID:-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN\n",
-        f"DTSTAMP:{format_datetime(datetime.datetime.now(datetime.timezone.utc))}\n",
+        f"DTSTAMP:{format_datetime(dt.datetime.now(dt.timezone.utc))}\n",
     ]
 
-    for item in events:
-        parts.append(
-            "BEGIN:VEVENT\n"
-            f"UID:{item.identity}\n"
-            f"DTSTAMP:{format_datetime(item.last_modified)}\n"
-            f"LAST-MODIFIED:{format_datetime(item.last_modified)}\n"
-            f"DTSTART:{format_datetime(item.start)}\n"
-            f"DTEND:{format_datetime(item.end)}\n"
-            f"SUMMARY:{format_text(item.extras.summary_long)}\n"
-            f"DESCRIPTION:{format_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}\n"
-            f"LOCATION:{format_text(item.extras.location_long)}\n"
-            "CLASS:PUBLIC\n"
-            "END:VEVENT\n"
-        )
+    parts.extend(
+        "BEGIN:VEVENT\n"
+        f"UID:{item.identity}\n"
+        f"DTSTAMP:{format_datetime(item.last_modified)}\n"
+        f"LAST-MODIFIED:{format_datetime(item.last_modified)}\n"
+        f"DTSTART:{format_datetime(item.start)}\n"
+        f"DTEND:{format_datetime(item.end)}\n"
+        f"SUMMARY:{format_text(item.extras.summary_long)}\n"
+        f"DESCRIPTION:{format_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}\n"
+        f"LOCATION:{format_text(item.extras.location_long)}\n"
+        "CLASS:PUBLIC\n"
+        "END:VEVENT\n"
+        for item in events
+    )
 
     parts.append("END:VCALENDAR\n")
 

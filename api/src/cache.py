@@ -1,6 +1,6 @@
-import datetime
+import datetime as dt
 import typing
-from uuid import UUID
+lazy from uuid import UUID
 
 import msgspec
 from glide import (
@@ -34,7 +34,7 @@ class ValkeyCache:
         self,
         key: str,
         model: T | list[T],
-        expires_in: datetime.timedelta | None = None,
+        expires_in: dt.timedelta | None = None,
     ) -> None:
         """Cache `data` under `key`.
 
@@ -48,7 +48,7 @@ class ValkeyCache:
             The time this data will expire in.
         """
         if expires_in is None:
-            expires_in = datetime.timedelta(days=1)
+            expires_in = dt.timedelta(days=1)
 
         await self.client.set(
             key,
@@ -111,7 +111,7 @@ class ValkeyCache:
         await self._set(
             f"timetable:{timetable.identity}",
             timetable,
-            expires_in=datetime.timedelta(hours=12),
+            expires_in=dt.timedelta(hours=12),
         )
 
     async def get_category_item_timetable(

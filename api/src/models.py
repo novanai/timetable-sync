@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import collections
-import datetime
+import datetime as dt
 import enum
 import logging
 import re
@@ -342,9 +342,9 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
     identity: UUID
     """Unique identity of the event."""
-    start: datetime.datetime
+    start: dt.datetime
     """Start time of the event."""
-    end: datetime.datetime
+    end: dt.datetime
     """End time of the event."""
     status_identity: UUID
     """This appears to be an identity shared between events of the same activity type and number.
@@ -367,7 +367,7 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     """The activity type, almost always `"On Campus"`, `"Synchronous (Online, live)"`,
     `"Asynchronous (Recorded)"` or `"Booking"`.
     """
-    last_modified: datetime.datetime
+    last_modified: dt.datetime
     """The last time this event was modified."""
     module_name: str | None
     """The full module name.
@@ -428,14 +428,14 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
         return cls(
             identity=UUID(payload["Identity"]),
-            start=datetime.datetime.fromisoformat(payload["StartDateTime"]),
-            end=datetime.datetime.fromisoformat(payload["EndDateTime"]),
+            start=dt.datetime.fromisoformat(payload["StartDateTime"]),
+            end=dt.datetime.fromisoformat(payload["EndDateTime"]),
             status_identity=UUID(payload["StatusIdentity"]),
             locations=locations,
             description=description,
             name=name,
             event_type=event_type,
-            last_modified=datetime.datetime.fromisoformat(payload["LastModified"]),
+            last_modified=dt.datetime.fromisoformat(payload["LastModified"]),
             module_name=module_name,
             staff_member=staff_member,
             weeks=weeks,
