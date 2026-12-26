@@ -1,6 +1,6 @@
 services:
   nginx:
-    container_name: nginx
+    container_name: timetable-sync-nginx
     image: nginx:1.29.5
     restart: unless-stopped
     depends_on:
@@ -14,7 +14,7 @@ services:
       - FRONTEND_PORT=${FRONTEND_PORT}
 
   backend:
-    container_name: backend
+    container_name: timetable-sync-backend
     build:
       context: ./backend
       dockerfile: ./Dockerfile
@@ -33,7 +33,7 @@ services:
       retries: 3
 
   frontend:
-    container_name: frontend
+    container_name: timetable-sync-frontend
     build:
       context: ./frontend
       dockerfile: ./Dockerfile
@@ -49,7 +49,7 @@ services:
       retries: 3
 
   bot:
-    container_name: bot
+    container_name: timetable-sync-bot
     build:
       context: ./bot
       dockerfile: ./Dockerfile
@@ -70,12 +70,12 @@ services:
       - CNS_ADDRESS=${CNS_ADDRESS}
 
   valkey:
-    container_name: valkey
+    container_name: timetable-sync-valkey
     image: valkey/valkey:9.0.3
     restart: unless-stopped
 
   postgres:
-    container_name: postgres
+    container_name: timetable-sync-postgres
     image: postgres:17.9
     restart: unless-stopped
     volumes:
@@ -84,13 +84,6 @@ services:
       - POSTGRES_USER=${POSTGRES_USER}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
       - POSTGRES_DB=${POSTGRES_DB}
-
-  cns-api:
-    container_name: cns-api
-    image: ghcr.io/cheeselad/clubsandsocs-api:latest
-    restart: unless-stopped
-    environment:
-      - PORT=${CNS_PORT}
 
 volumes:
   db-data:
