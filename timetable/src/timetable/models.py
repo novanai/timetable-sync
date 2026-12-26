@@ -10,7 +10,7 @@ from uuid import UUID
 
 import msgspec
 
-from src import types, utils
+from timetable import types, utils
 
 logger = logging.getLogger(__name__)
 

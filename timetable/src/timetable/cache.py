@@ -11,7 +11,7 @@ from glide import (
     NodeAddress,
 )
 
-from src import cns, models
+from timetable import cns, models
 
 T = typing.TypeVar("T", bound=msgspec.Struct)
 
