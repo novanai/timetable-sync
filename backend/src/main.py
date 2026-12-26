@@ -8,12 +8,14 @@ from typing import AsyncGenerator, Awaitable, Callable
 import glide
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from rubric import RubricAPI
 from timetable.api import API as TimetableAPI  # noqa: N811
 from timetable.cache import ValkeyCache
 from timetable.models import BasicCategoryItem, CategoryType
 
 from src import metrics
 from src.metrics import router as metrics_router
+from src.v3.routes import rubric_router as v3_rubric_router
 from src.v3.routes import timetable_router as v3_timetable_router
 
 logger = logging.getLogger(__name__)
@@ -87,14 +89,17 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         os.environ["VALKEY_HOST"], int(os.environ["VALKEY_PORT"])
     )
     timetable_api = TimetableAPI(valkey_cache)
+    rubric_api = RubricAPI()
 
     await populate_cache(timetable_api)
 
     app.state.timetable_api = timetable_api
+    app.state.rubric_api = rubric_api
 
     yield
 
     await timetable_api.session.close()
+    await rubric_api.session.close()
 
 
 OPENAPI_TAGS = [
@@ -109,6 +114,7 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 app.include_router(v3_timetable_router, prefix="/api/v3", tags=["v3"])
+app.include_router(v3_rubric_router, prefix="/api/v3", tags=["v3"])
 app.include_router(metrics_router, prefix="/api", tags=["metrics"])
 
 ORIGINS = [

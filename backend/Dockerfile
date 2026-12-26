@@ -9,6 +9,7 @@ COPY backend/pyproject.toml .
 COPY backend/uv.lock .
 
 COPY timetable /timetable
+COPY rubric /rubric
 
 RUN uv sync --frozen
 

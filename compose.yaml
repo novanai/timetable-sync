@@ -24,7 +24,6 @@ services:
     environment:
       - VALKEY_HOST=${VALKEY_HOST}
       - VALKEY_PORT=${VALKEY_PORT}
-      - CNS_ADDRESS=${CNS_ADDRESS}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost/api/healthcheck"]
       interval: 30s

@@ -9,8 +9,10 @@ dependencies = [
     "aiohttp>=3.14.5",
     "fastapi[standard]>=0.168.5",
     "granian[uvloop]>=2.8.10",
+    "icalendar>=7.3.3",
     "msgspec>=0.23.0",
     "prometheus-client>=0.27.0",
+    "rubric",
     "timetable",
     "valkey-glide>=2.7.0",
 ]
@@ -22,6 +24,7 @@ Repository = "https://github.com/novanai/timetable-sync"
 dev = [
     "pyright>=1.1.414",
     "ruff>=0.17.8",
+    "types-icalendar>=6.3.2.20260712",
     "uv>=0.14.0",
 ]
 nox = [
@@ -77,6 +80,7 @@ required-version = "~=0.10"
 default-groups = ["dev", "nox"]
 
 [tool.uv.sources]
+rubric = { path = "../rubric", editable = true }
 timetable = { path = "../timetable", editable = true }
 
 [tool.pyright]

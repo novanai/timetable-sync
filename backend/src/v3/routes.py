@@ -3,17 +3,20 @@ import datetime
 import enum
 import logging
 import time
+import uuid
 from typing import Annotated
 from uuid import UUID
 
+import icalendar
 import msgspec
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response
-from timetable import cns, models, utils
+from rubric import BasicEvent, RubricAPI
+from rubric import __version__ as rubric_version
+from timetable import models, utils
 from timetable.api import API as TimetableAPI  # noqa: N811
-from timetable.cns import API as CNSAPI
 
 from src import metrics
-from src.dependencies import get_cns_api, get_timetable_api
+from src.dependencies import get_rubric_api, get_timetable_api
 
 logger = logging.getLogger(__name__)
 
@@ -225,28 +228,57 @@ async def get_timetable_calendar_events(
     )
 
 
-cns_router = APIRouter(prefix="/cns")
+rubric_router = APIRouter(prefix="/rubric")
 
 
-@cns_router.get("/category/{category_type}/items")
-async def get_cns_category_items(
-    cns_api: Annotated[CNSAPI, Depends(get_cns_api)],
-    category_type: Annotated[cns.GroupType, Path()],
-    query: Annotated[str | None, Query()] = None,
+def generate_rubric_ical_file(
+    societies: dict[str, list[BasicEvent]],
+) -> bytes:
+    """Generate an ical file from rubric society events.
+
+    Rubric events only provide a start time, so events default to a 1 hour duration.
+    """
+    calendar = icalendar.Calendar()
+    calendar.add("METHOD", "PUBLISH")
+    calendar.add(
+        "PRODID", f"-//timetable.redbrick.dcu.ie//TimetableSync {rubric_version}//EN"
+    )
+    calendar.add("VERSION", "2.0")
+    calendar.add("DTSTAMP", datetime.datetime.now(datetime.timezone.utc))
+
+    for society_name, events in societies.items():
+        for event in events:
+            ical_event = icalendar.Event()
+            ical_event.add("UID", uuid.uuid4())
+            ical_event.add("LAST-MODIFIED", event.date)
+            ical_event.add("DTSTART", event.date)
+            ical_event.add("DTEND", event.date + datetime.timedelta(hours=1))
+            ical_event.add("DTSTAMP", event.date)
+            ical_event.add("SUMMARY", f"{event.title} [{society_name}]")
+            description = event.subtitle or event.info or ""
+            if description.strip():
+                ical_event.add("DESCRIPTION", f"Details: {description}")
+            ical_event.add("URL", event.event_url)
+            ical_event.add("CLASS", "PUBLIC")
+            calendar.add_component(ical_event)
+
+    return calendar.to_ical()
+
+
+@rubric_router.get("/society/{society_id}")
+async def get_rubric_society(
+    rubric_api: Annotated[RubricAPI, Depends(get_rubric_api)],
+    society_id: Annotated[int, Path()],
 ) -> Response:
     start = time.perf_counter()
-    used_cache: bool = True
 
-    items = await cns_api.get_group_items(category_type, query)
-    if not items:
-        used_cache = False
-        items = await cns_api.fetch_group_items(category_type, query)
+    society = await rubric_api.get_society_landing_page(society_id)
 
-    data = msgspec.json.encode(items)
+    data = msgspec.json.encode(society)
 
     duration = time.perf_counter() - start
     metrics.REQUEST_LATENCY.labels(
-        endpoint="/v3/cns/category/:category_type/items", used_cache=used_cache
+        endpoint="/v3/rubric/society/:society_id", used_cache=None
     ).observe(duration)
 
     return Response(
@@ -255,75 +287,30 @@ async def get_cns_category_items(
     )
 
 
-@cns_router.get("/category/{category_type}/items/{item_id}")
-async def get_cns_category_item(
-    cns_api: Annotated[CNSAPI, Depends(get_cns_api)],
-    category_type: Annotated[cns.GroupType, Path()],
-    item_id: Annotated[str, Path()],
-) -> Response:
-    start = time.perf_counter()
-    used_cache: bool = True
-
-    item = await cns_api.get_item(item_id)
-    if not item:
-        used_cache = False
-        item = await cns_api.fetch_item(category_type, item_id)
-
-    data = msgspec.json.encode(item)
-
-    duration = time.perf_counter() - start
-    metrics.REQUEST_LATENCY.labels(
-        endpoint="/v3/cns/category/:category_type/items/:item_id", used_cache=used_cache
-    ).observe(duration)
-
-    return Response(
-        content=data,
-        media_type="application/json",
-    )
-
-
-@cns_router.get(
+@rubric_router.get(
     "/events",
 )
-async def get_cns_calendar_events(
-    cns_api: Annotated[CNSAPI, Depends(get_cns_api)],
-    society: Annotated[list[str], Query()] = [],
-    club: Annotated[list[str], Query()] = [],
+async def get_rubric_calendar_events(
+    rubric_api: Annotated[RubricAPI, Depends(get_rubric_api)],
+    society: Annotated[list[int], Query()] = [],
 ) -> Response:
     start = time.perf_counter()
 
-    if not (society or club):
-        raise HTTPException(
-            status_code=400, detail="No club(s) or society(s) provided."
-        )
+    if not society:
+        raise HTTPException(status_code=400, detail="No society(s) provided.")
 
-    events: dict[str, list[cns.Event | cns.Activity | cns.Fixture]] = (
-        collections.defaultdict(list)
-    )
+    societies: dict[str, list[BasicEvent]] = collections.defaultdict(list)
 
-    for group_type, ids in (
-        (cns.GroupType.SOCIETY, society),
-        (cns.GroupType.CLUB, club),
-    ):
-        for item_id in ids:
-            item = await cns_api.get_item(item_id)
-            if not item:
-                item = await cns_api.fetch_item(group_type, item_id)
+    for society_id in society:
+        landing_page = await rubric_api.get_society_landing_page(society_id)
+        societies[landing_page.name].extend(landing_page.events)
 
-            events_ = await cns_api.get_group_events_activities_fixtures(item_id)
-            if events_ is None:
-                events_ = await cns_api.fetch_group_events_activities_fixtures(
-                    group_type, item_id
-                )
-
-            events[item.name].extend(events_)
-
-    calendar = cns.generate_ical_file(events)
+    calendar = generate_rubric_ical_file(societies)
 
     duration = time.perf_counter() - start
-    metrics.REQUEST_LATENCY.labels(endpoint="/v3/cns/events", used_cache=None).observe(
-        duration
-    )
+    metrics.REQUEST_LATENCY.labels(
+        endpoint="/v3/rubric/events", used_cache=None
+    ).observe(duration)
 
     return Response(
         content=calendar,
