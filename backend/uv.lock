@@ -1429,7 +1429,7 @@ wheels = [
 
 [[package]]
 name = "timetable-sync-api"
-source = { editable = "../api" }
+source = { editable = "../timetable" }
 dependencies = [
     { name = "aiohttp" },
     { name = "icalendar" },
@@ -1460,6 +1460,7 @@ nox = [{ name = "nox", specifier = ">=2026.12.24" }]
 name = "timetable-sync-backend"
 version = "3.2.0"
 source = { virtual = "." }
+default-groups = ["dev", "nox"]
 dependencies = [
     { name = "aiohttp" },
     { name = "fastapi", extra = ["standard"] },
@@ -1487,7 +1488,7 @@ requires-dist = [
     { name = "granian", extras = ["uvloop"], specifier = ">=2.8.10" },
     { name = "msgspec", specifier = ">=0.23.0" },
     { name = "prometheus-client", specifier = ">=0.27.0" },
-    { name = "timetable-sync-api", editable = "../api" },
+    { name = "timetable-sync-api", editable = "../timetable" },
     { name = "valkey-glide", specifier = ">=2.7.0" },
 ]
 

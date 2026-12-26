@@ -77,7 +77,7 @@ required-version = "~=0.10"
 default-groups = ["dev", "nox"]
 
 [tool.uv.sources]
-timetable-sync-api = { path = "../api", editable = true }
+timetable-sync-api = { path = "../timetable", editable = true }
 
 [tool.pyright]
 pythonVersion = "3.15"
