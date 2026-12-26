@@ -1,13 +1,13 @@
 services:
   nginx:
     container_name: timetable-sync-nginx
-    image: nginx:1.29.5
+    image: nginx:1.31
     restart: unless-stopped
     depends_on:
       - backend
       - frontend
     ports:
-      - "80:80"
+      - "8080:80"
     volumes:
       - ./nginx:/etc/nginx/templates
     environment:
@@ -16,12 +16,11 @@ services:
   backend:
     container_name: timetable-sync-backend
     build:
-      context: ./backend
-      dockerfile: ./Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     depends_on:
       - valkey
-      - cns-api
     environment:
       - VALKEY_HOST=${VALKEY_HOST}
       - VALKEY_PORT=${VALKEY_PORT}
@@ -57,7 +56,6 @@ services:
     depends_on:
       - valkey
       - postgres
-      - cns-api
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
       - VALKEY_HOST=${VALKEY_HOST}
@@ -71,12 +69,12 @@ services:
 
   valkey:
     container_name: timetable-sync-valkey
-    image: valkey/valkey:9.0.3
+    image: valkey/valkey:9.2
     restart: unless-stopped
 
   postgres:
     container_name: timetable-sync-postgres
-    image: postgres:17.9
+    image: postgres:17.12
     restart: unless-stopped
     volumes:
       - ./db-data:/var/lib/postgresql/data
