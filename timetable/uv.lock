@@ -568,8 +568,9 @@ wheels = [
 ]
 
 [[package]]
-name = "timetable-sync-api"
-source = { virtual = "." }
+name = "timetable"
+version = "3.0.0"
+source = { editable = "." }
 default-groups = ["dev", "nox"]
 dependencies = [
     { name = "aiohttp" },

@@ -11,7 +11,7 @@ from glide import (
     NodeAddress,
 )
 
-from timetable import cns, models
+from timetable import models
 
 T = typing.TypeVar("T", bound=msgspec.Struct)
 
@@ -118,47 +118,3 @@ class ValkeyCache:
         self, item_id: UUID
     ) -> models.CategoryItemTimetable | None:
         return await self._get(f"timetable:{item_id}", models.CategoryItemTimetable)
-
-    async def set_cns_group_items(
-        self, group_type: cns.GroupType, group_items: list[cns.ClubSoc]
-    ) -> None:
-        await self._set(
-            f"cns:{group_type.value}",
-            group_items,
-        )
-
-    async def get_cns_group_items(
-        self, group_type: cns.GroupType
-    ) -> list[cns.ClubSoc] | None:
-        return await self._get(
-            f"cns:{group_type.value}",
-            list[cns.ClubSoc],
-        )
-
-    async def set_cns_group_item(self, item: cns.ClubSoc) -> None:
-        await self._set(f"cns:item:{item.id}", item)
-
-    async def get_cns_group_item(
-        self,
-        identity: str,
-    ) -> cns.ClubSoc | None:
-        return await self._get(
-            f"cns:item:{identity}",
-            cns.ClubSoc,
-        )
-
-    async def set_cns_item_events(
-        self, identity: str, events: list[cns.Activity | cns.Event | cns.Fixture]
-    ) -> None:
-        await self._set(
-            f"events:{identity}",
-            events,
-        )
-
-    async def get_cns_item_events(
-        self, identity: str
-    ) -> list[cns.Activity | cns.Event | cns.Fixture] | None:
-        return await self._get(
-            f"events:{identity}",
-            list[cns.Activity | cns.Event | cns.Fixture],
-        )
