@@ -1,5 +1,5 @@
 [project]
-name = "timetable-sync-api"
+name = "timetable"
 description = "API wrapper powering timetable-sync"
 version = "3.0.0"
 requires-python = ">=3.15"
@@ -31,8 +31,6 @@ nox = [
 requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
-[tool.uv.build-backend]
-module-name = "timetable"
 
 [tool.ruff]
 include = ["./src/*.py", "noxfile.py"]
