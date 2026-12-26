@@ -8,7 +8,7 @@ RUN apt-get update && apt-get install -y gcc git
 COPY backend/pyproject.toml .
 COPY backend/uv.lock .
 
-COPY api /api
+COPY timetable /timetable
 
 RUN uv sync --frozen
 
