@@ -967,6 +967,15 @@ wheels = [
 ]
 
 [[package]]
+name = "parsedatetime"
+version = "2.8"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/19/65/b3100a0651a45667664f225ef49354b54901c2c5bead2e857542c799f375/parsedatetime-2.8.tar.gz", hash = "sha256:ca4bcf1b9c7b781b9de6fa96fd6fd6f61029bf19ea4bbe1989b9fc90a003b77e", size = 109093, upload-time = "2026-12-26T19:21:15.981Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f9/18/f4e25dc8779b02a0bf8600d6099b40eb9c7d0f6416f0cec73e3d250a1e7d/parsedatetime-2.8-py3-none-any.whl", hash = "sha256:bf0c06ba321abbadb580e8fd2bf6ef1fe26c0b6b866ce2daa0df24a48fb1b096", size = 55389, upload-time = "2026-12-26T19:21:14.774Z" },
+]
+
+[[package]]
 name = "platformdirs"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1351,6 +1360,30 @@ wheels = [
 ]
 
 [[package]]
+name = "rubric"
+version = "0.1.0"
+source = { editable = "../rubric" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "parsedatetime" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
+    { name = "parsedatetime", specifier = ">=2.6" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "nox", specifier = ">=2026.12.24" },
+    { name = "parsedatetime-stubs", git = "https://github.com/Sachaa-Thanasius/parsedatetime-stubs" },
+    { name = "pyright", specifier = ">=1.1.414" },
+    { name = "ruff", specifier = ">=0.17.8" },
+    { name = "uv", specifier = ">=0.14.0" },
+]
+
+[[package]]
 name = "ruff"
 version = "0.17.8"
 source = { registry = "https://pypi.org/simple" }
@@ -1466,8 +1499,10 @@ dependencies = [
     { name = "aiohttp" },
     { name = "fastapi", extra = ["standard"] },
     { name = "granian", extra = ["uvloop"] },
+    { name = "icalendar" },
     { name = "msgspec" },
     { name = "prometheus-client" },
+    { name = "rubric" },
     { name = "timetable" },
     { name = "valkey-glide" },
 ]
@@ -1476,6 +1511,7 @@ dependencies = [
 dev = [
     { name = "pyright" },
     { name = "ruff" },
+    { name = "types-icalendar" },
     { name = "uv" },
 ]
 nox = [
@@ -1487,8 +1523,10 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168.5" },
     { name = "granian", extras = ["uvloop"], specifier = ">=2.8.10" },
+    { name = "icalendar", specifier = ">=7.3.3" },
     { name = "msgspec", specifier = ">=0.23.0" },
     { name = "prometheus-client", specifier = ">=0.27.0" },
+    { name = "rubric", editable = "../rubric" },
     { name = "timetable", editable = "../timetable" },
     { name = "valkey-glide", specifier = ">=2.7.0" },
 ]
@@ -1497,6 +1535,7 @@ requires-dist = [
 dev = [
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "ruff", specifier = ">=0.17.8" },
+    { name = "types-icalendar", specifier = ">=6.3.2.20260712" },
     { name = "uv", specifier = ">=0.14.0" },
 ]
 nox = [{ name = "nox", specifier = ">=2026.12.24" }]
@@ -1541,6 +1580,37 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/52/9f/df6b600715d9569bb96ff4e485d593afc4ea06b22dcd1deb7ff13ce371dd/typer-0.30.0.tar.gz", hash = "sha256:dd5c3eebc80950315244644a2234942f4fd468561d1b7e32ec42ac0d460031af", size = 212687, upload-time = "2026-12-26T11:53:41.077Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/5c/9d/fb70ae7b413bc9c8daafd0d4a6187abc1aa997834d8c86b83f294f907cfe/typer-0.30.0-py3-none-any.whl", hash = "sha256:10020d10bb8fba0bdd6509753e04f585e7e187984519e4d0d829b3e0cabf78d2", size = 124315, upload-time = "2026-12-26T11:53:39.744Z" },
+]
+
+[[package]]
+name = "types-icalendar"
+version = "6.3.2.20260712"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "types-python-dateutil" },
+    { name = "types-pytz" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6d/99/146fc3d511f23ed10d0aa4c62d0dc64ee84dfaa36b88a24fb87701b4deda/types_icalendar-6.3.2.20260712.tar.gz", hash = "sha256:1ed7f3dc1cbfcf19deeed9995b191aad2af8ae2c6641ccfc87bfa765165420fd", size = 18691, upload-time = "2026-07-12T05:14:17.569Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4c/4e/6d6d7d80ae264dd66f873f01d743236640f89b1d82962638f9d40d933350/types_icalendar-6.3.2.20260712-py3-none-any.whl", hash = "sha256:f225e7a38496d276e331fd73e3b04d7c2e2090b48cd17f738af9625b47f258d7", size = 23275, upload-time = "2026-07-12T05:14:16.676Z" },
+]
+
+[[package]]
+name = "types-python-dateutil"
+version = "2.9.0.20261223"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c5/ba/b1b8afafe594b0c62632b976e4773fe58f913b4c29255577006bab2d1293/types_python_dateutil-2.9.0.20261223.tar.gz", hash = "sha256:3342316c003a8380f8eef165ac0b73433b527e25d75ff4762e56d1f31c33accf", size = 18218, upload-time = "2026-12-23T07:58:59.931Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ee/ce/a2d9947c503e6b4d21134c0faedbecd89ddfe93e55724442b8d43bddfefa/types_python_dateutil-2.9.0.20261223-py3-none-any.whl", hash = "sha256:69d4c9846c9deed050d3f561c618d91fd9c1431854870985ba60d48a677bf468", size = 18564, upload-time = "2026-12-23T07:58:59.172Z" },
+]
+
+[[package]]
+name = "types-pytz"
+version = "2026.6.0.20261223"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/91/1b/5601a166252a2ec6929747ebedf50781ec660f861a3592f0a431290f5213/types_pytz-2026.6.0.20261223.tar.gz", hash = "sha256:63c6ae3eb5231fdad5864c241a62fd7925c9d99fdaf44d95a0a7820efe413425", size = 11452, upload-time = "2026-12-23T07:58:55.9Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4d/45/573046c47c2e70a50139642f116280b641371f6b4198f4d0468d0565726f/types_pytz-2026.6.0.20261223-py3-none-any.whl", hash = "sha256:2b68afe1108721cd81028940dd5df7899f3a00f8dfd74014abac08248e23c940", size = 10217, upload-time = "2026-12-23T07:58:55.19Z" },
 ]
 
 [[package]]
