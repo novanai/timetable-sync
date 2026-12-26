@@ -1,4 +1,4 @@
-import datetime
+import datetime as dt
 import enum
 import typing
 import uuid
@@ -33,9 +33,9 @@ class Event(msgspec.Struct, tag=True, tag_field="struct_type"):
     """The event name."""
     image: str | None
     """The event poster."""
-    start: datetime.datetime
+    start: dt.datetime
     """The event's start time."""
-    end: datetime.datetime
+    end: dt.datetime
     """The event's end time."""
     day: str
     """The day the event is on (`monday`, `tuesday`, etc.)."""
@@ -60,9 +60,9 @@ class Activity(msgspec.Struct, tag=True, tag_field="struct_type"):
     """The activity poster."""
     day: str
     """The day the activity is on (`monday`, `tuesday`, etc.)."""
-    start: datetime.datetime
+    start: dt.datetime
     """The activity start time."""
-    end: datetime.datetime
+    end: dt.datetime
     """The activity end time."""
     capacity: int | None
     """The activity maximum capacity."""
@@ -81,7 +81,7 @@ class Fixture(msgspec.Struct, tag=True, tag_field="struct_type"):
     """The fixture name."""
     image: str | None
     """The fixture poster."""
-    start: datetime.datetime
+    start: dt.datetime
     """The fixture's start time."""
     competition: str | None
     """The fixture competition."""
@@ -216,7 +216,7 @@ def generate_ical_file(events: dict[str, list[Event | Activity | Fixture]]) -> b
         "PRODID", f"-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN"
     )
     calendar.add("VERSION", "2.0")
-    calendar.add("DTSTAMP", datetime.datetime.now(datetime.timezone.utc))
+    calendar.add("DTSTAMP", dt.datetime.now(dt.timezone.utc))
 
     for group_name, group_events in events.items():
         for item in group_events:
