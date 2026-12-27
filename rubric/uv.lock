@@ -269,20 +269,6 @@ wheels = [
 ]
 
 [[package]]
-name = "parsedatetime"
-version = "2.6"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/a8/20/cb587f6672dbe585d101f590c3871d16e7aec5a576a1694997a3777312ac/parsedatetime-2.6.tar.gz", hash = "sha256:4cb368fbb18a0b7231f4d76119165451c8d2e35951455dfee97c62a87b04d455", size = 60114, upload-time = "2020-05-31T23:50:57.443Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9d/a4/3dd804926a42537bf69fb3ebb9fd72a50ba84f807d95df5ae016606c976c/parsedatetime-2.6-py3-none-any.whl", hash = "sha256:cb96edd7016872f58479e35879294258c71437195760746faffedb692aef000b", size = 42548, upload-time = "2020-05-31T23:50:56.315Z" },
-]
-
-[[package]]
-name = "parsedatetime-stubs"
-version = "2.6"
-source = { git = "https://github.com/Sachaa-Thanasius/parsedatetime-stubs#98795925033773da7a8e5dd05f93a6913e5ddf26" }
-
-[[package]]
 name = "platformdirs"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -365,28 +351,22 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
-    { name = "parsedatetime" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "nox" },
-    { name = "parsedatetime-stubs" },
     { name = "pyright" },
     { name = "ruff" },
     { name = "uv" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = ">=3.14.5" },
-    { name = "parsedatetime", specifier = ">=2.6" },
-]
+requires-dist = [{ name = "aiohttp", specifier = ">=3.14.5" }]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "nox", specifier = ">=2026.12.24" },
-    { name = "parsedatetime-stubs", git = "https://github.com/Sachaa-Thanasius/parsedatetime-stubs" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "uv", specifier = ">=0.14.0" },
