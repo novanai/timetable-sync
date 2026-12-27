@@ -1,13 +1,16 @@
+import { Button, Text } from "@mantine/core";
+import { IconClipboard } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
-import { FaClipboard } from "react-icons/fa";
 
 type UrlBlockProps = {
     url: string;
 };
 
+/** A "copy URL" button plus the URL text it copies. */
 export default function UrlBlock({ url }: UrlBlockProps) {
     const [copied, setCopied] = useState(false);
 
+    // Reset the "Copied!" feedback if the URL changes while it's showing.
     useEffect(() => setCopied(false), [url]);
 
     const handleCopy = async () => {
@@ -21,16 +24,17 @@ export default function UrlBlock({ url }: UrlBlockProps) {
     };
 
     return (
-        <div className="mb-8">
-            <button
-                className={`btn btn-sm mb-2 ${copied ? "btn-success" : "btn-primary"}`}
+        <div style={{ marginBottom: "2rem" }}>
+            <Button
+                size="compact-sm"
+                color={copied ? "teal" : undefined}
                 onClick={handleCopy}
+                leftSection={<IconClipboard size={16} />}
+                style={{ marginBottom: "0.5rem" }}
             >
-                <span className="inline-flex items-center gap-1">
-                    <FaClipboard size={16} /> {copied ? "Copied!" : "Copy URL"}
-                </span>
-            </button>
-            <div className="break-all">{url}</div>
+                {copied ? "Copied!" : "Copy URL"}
+            </Button>
+            <Text style={{ overflowWrap: "anywhere" }}>{url}</Text>
         </div>
     );
 }

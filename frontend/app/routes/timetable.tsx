@@ -1,10 +1,11 @@
 import type { Route } from "./+types/timetable";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Modal, Tabs, Text } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
+import { DayView, WeekView, type ScheduleEventData } from "@mantine/schedule";
+import dayjs from "dayjs";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Tab, Tabs, TabList, TabPanel } from "react-tabs";
-import { Calendar, Views } from "react-big-calendar";
-import type { View } from "react-big-calendar";
-import ThemeSelect from "~/components/ThemeSelect";
+import SearchSelect from "~/components/SearchSelect";
 import {
     emptySelections,
     fetchCalendarEvents,
@@ -16,11 +17,9 @@ import {
     type Selections,
 } from "~/lib/api";
 import {
-    eventColor,
     formatWeeks,
-    localizer,
-    parseCalendarEvents,
-    type TimetableCalendarEvent,
+    parseScheduleEvents,
+    type TimetableScheduleEvent,
 } from "~/lib/calendar";
 
 export function meta(_args: Route.MetaArgs) {
@@ -33,6 +32,7 @@ export function meta(_args: Route.MetaArgs) {
 export default function Timetable() {
     const [searchParams, setSearchParams] = useSearchParams();
 
+    // Seed selections from the URL so deep links render without a flash.
     const [selections, setSelections] = useState<Selections>(() => {
         const initial = emptySelections();
         for (const { id } of TIMETABLE_CATEGORIES) {
@@ -41,10 +41,16 @@ export default function Timetable() {
         return initial;
     });
 
-    const [events, setEvents] = useState<TimetableCalendarEvent[]>([]);
-    const [selectedEvent, setSelectedEvent] = useState<TimetableCalendarEvent | null>(null);
-    const [view, setView] = useState<View>(Views.WEEK);
+    const [events, setEvents] = useState<TimetableScheduleEvent[]>([]);
+    const [selectedEvent, setSelectedEvent] = useState<TimetableScheduleEvent | null>(null);
+    const [activeTab, setActiveTab] = useState<CategoryId>(TIMETABLE_CATEGORIES[0].id);
+    // The date currently shown by the schedule views, as `YYYY-MM-DD`.
+    const [date, setDate] = useState(() => dayjs().format("YYYY-MM-DD"));
 
+    // Show a single day on small screens and a full week on larger ones.
+    const isMobile = useMediaQuery("(max-width: 48em)");
+
+    // Resolve display names for deep-linked selections (labels start as raw ids).
     useEffect(() => {
         for (const { id } of TIMETABLE_CATEGORIES) {
             const ids = searchParams.getAll(id);
@@ -54,9 +60,11 @@ export default function Timetable() {
                 setSelections((prev) => ({ ...prev, [id]: options }));
             });
         }
+        // Only on mount: the URL is the source of truth at this point.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Keep the URL in sync with the selections…
     useEffect(() => {
         setSearchParams(
             (prev) => {
@@ -73,6 +81,7 @@ export default function Timetable() {
         );
     }, [selections, setSearchParams]);
 
+    // …and fetch events whenever they change.
     useEffect(() => {
         const hasSelections = TIMETABLE_CATEGORIES.some(({ id }) => selections[id].length > 0);
         if (!hasSelections) {
@@ -83,7 +92,7 @@ export default function Timetable() {
         let cancelled = false;
         fetchCalendarEvents(selections)
             .then((data) => {
-                if (!cancelled) setEvents(parseCalendarEvents(data));
+                if (!cancelled) setEvents(parseScheduleEvents(data));
             })
             .catch((err) => {
                 console.error("Failed to load timetable events", err);
@@ -95,111 +104,106 @@ export default function Timetable() {
         };
     }, [selections]);
 
-    useEffect(() => {
-        setView(window.innerWidth > 768 ? Views.WEEK : Views.DAY);
-    }, []);
-
     const updateSelection = useCallback(
         (id: CategoryId) => (options: readonly Option[]) =>
             setSelections((prev) => ({ ...prev, [id]: options })),
         []
     );
 
-    const loadOptions = useMemo(() => {
-        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
-        for (const { id } of TIMETABLE_CATEGORIES) {
-            loaders[id] = (query) => searchCategoryItems(id, query);
-        }
-        return loaders;
-    }, []);
+    const loadOptions = useCallback(
+        (query: string) => searchCategoryItems(activeTab, query),
+        [activeTab]
+    );
+
+    // The schedule views hand back their generic event type; ours just carries
+    // the raw API payload, so cast once at the boundary.
+    const handleEventClick = (event: ScheduleEventData) =>
+        setSelectedEvent(event as TimetableScheduleEvent);
+
+    const scheduleView = isMobile ? (
+        <DayView
+            date={date}
+            onDateChange={setDate}
+            events={events}
+            startTime="08:00:00"
+            endTime="19:00:00"
+            startScrollTime="08:00:00"
+            withAllDaySlot={false}
+            onEventClick={handleEventClick}
+        />
+    ) : (
+        <WeekView
+            date={date}
+            onDateChange={setDate}
+            events={events}
+            startTime="08:00:00"
+            endTime="19:00:00"
+            startScrollTime="08:00:00"
+            withAllDaySlots={false}
+            highlightToday
+            onEventClick={handleEventClick}
+        />
+    );
 
     return (
         <>
-            <main>
-                <div className="mx-4 md:mx-16 lg:mx-32">
-                    <Tabs className="mb-4">
-                        <TabList>
-                            {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                                <Tab key={id}>{label}</Tab>
-                            ))}
-                        </TabList>
+            <Tabs value={activeTab} onChange={(value) => setActiveTab(value as CategoryId)} mb="md">
+                <Tabs.List>
+                    {TIMETABLE_CATEGORIES.map(({ id, label }) => (
+                        <Tabs.Tab key={id} value={id}>
+                            {label}
+                        </Tabs.Tab>
+                    ))}
+                </Tabs.List>
+            </Tabs>
 
-                        {TIMETABLE_CATEGORIES.map(({ id }) => (
-                            <TabPanel key={id}>
-                                <ThemeSelect
-                                    name={`select-${id}`}
-                                    placeholder={`Choose ${id}...`}
-                                    searchNoun={id}
-                                    loadOptions={loadOptions[id]}
-                                    value={selections[id]}
-                                    onChange={updateSelection(id)}
-                                />
-                            </TabPanel>
-                        ))}
-                    </Tabs>
-                </div>
+            <SearchSelect
+                key={activeTab}
+                name={`select-${activeTab}`}
+                placeholder={`Choose ${activeTab}...`}
+                searchNoun={activeTab}
+                loadOptions={loadOptions}
+                value={selections[activeTab]}
+                onChange={updateSelection(activeTab)}
+            />
 
-                <Calendar
-                    localizer={localizer}
-                    defaultDate={new Date()}
-                    view={view}
-                    views={[Views.WEEK, Views.DAY]}
-                    onView={setView}
-                    min={new Date(0, 0, 0, 8, 0)}
-                    max={new Date(0, 0, 0, 20, 0)}
-                    style={{ height: "960px" }}
-                    step={60}
-                    timeslots={1}
-                    events={events}
-                    onSelectEvent={setSelectedEvent}
-                    eventPropGetter={(event) => ({
-                        style: { backgroundColor: eventColor(event.title as string) },
-                    })}
-                    components={{
-                        event: ({ event }) => (
-                            <div>
-                                <p><b>{event.title}</b></p>
-                                <p>📄 {event.resource.extras?.description}</p>
-                                <p>📍 {event.resource.extras?.location}</p>
-                            </div>
-                        ),
-                    }}
-                />
-            </main>
+            <div style={{ marginTop: "1rem" }}>{scheduleView}</div>
 
-            {selectedEvent && (
-                <dialog className="modal modal-open duration-200 motion-reduce:duration-0">
-                    <div className="modal-box">
-                        <button
-                            className="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"
-                            onClick={() => setSelectedEvent(null)}
-                        >
-                            ✕
-                        </button>
-
-                        <h3 className="text-lg font-bold mb-2">{selectedEvent.title}</h3>
-                        <p>
+            <Modal
+                opened={selectedEvent !== null}
+                onClose={() => setSelectedEvent(null)}
+                title={selectedEvent?.title}
+            >
+                {selectedEvent && (
+                    <>
+                        <Text>
                             🕑 <b>Time:</b>{" "}
-                            {selectedEvent.start && localizer.format(selectedEvent.start, "HH:mm")}-
-                            {selectedEvent.end && localizer.format(selectedEvent.end, "HH:mm")} •{" "}
-                            {selectedEvent.start &&
-                                localizer.format(selectedEvent.start, "dddd, D MMMM YYYY")}
-                        </p>
-                        <p>📄 <b>Details:</b> {selectedEvent.resource.extras?.description}</p>
-                        <p>📍 <b>Location:</b> {selectedEvent.resource.extras?.location_long}</p>
-                        {selectedEvent.resource.staff_member && (
-                            <p>🧑‍🏫 <b>Staff:</b> {selectedEvent.resource.staff_member}</p>
+                            {dayjs(selectedEvent.start).format("HH:mm")}-
+                            {dayjs(selectedEvent.end).format("HH:mm")} •{" "}
+                            {dayjs(selectedEvent.start).format("dddd, D MMMM YYYY")}
+                        </Text>
+                        <Text>
+                            📄 <b>Details:</b>{" "}
+                            {selectedEvent.payload?.resource.extras?.description}
+                        </Text>
+                        <Text>
+                            📍 <b>Location:</b>{" "}
+                            {selectedEvent.payload?.resource.extras?.location_long}
+                        </Text>
+                        {selectedEvent.payload?.resource.staff_member && (
+                            <Text>
+                                🧑‍🏫 <b>Staff:</b> {selectedEvent.payload.resource.staff_member}
+                            </Text>
                         )}
-                        {selectedEvent.resource.weeks && (
-                            <p>🗓️ <b>Weeks:</b> {formatWeeks(selectedEvent.resource.weeks)}</p>
+                        {selectedEvent.payload?.resource.weeks && (
+                            <Text>
+                                🗓️ <b>Weeks:</b>{" "}
+                                {formatWeeks(selectedEvent.payload.resource.weeks)}
+                            </Text>
                         )}
-                    </div>
-
-                    <form method="dialog" className="modal-backdrop">
-                        <button onClick={() => setSelectedEvent(null)} className="cursor-default"></button>
-                    </form>
-                </dialog>
-            )}
+                    </>
+                )}
+            </Modal>
         </>
     );
 }
