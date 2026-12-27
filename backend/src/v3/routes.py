@@ -265,6 +265,30 @@ def generate_rubric_ical_file(
     return calendar.to_ical()
 
 
+@rubric_router.get("/search/societies")
+async def search_rubric_societies(
+    rubric_api: Annotated[RubricAPI, Depends(get_rubric_api)],
+    query: Annotated[str, Query()] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> Response:
+    start = time.perf_counter()
+
+    results = await rubric_api.search_societies(query=query, limit=limit, offset=offset)
+
+    data = msgspec.json.encode(results)
+
+    duration = time.perf_counter() - start
+    metrics.REQUEST_LATENCY.labels(
+        endpoint="/v3/rubric/search/societies", used_cache=None
+    ).observe(duration)
+
+    return Response(
+        content=data,
+        media_type="application/json",
+    )
+
+
 @rubric_router.get("/society/{society_id}")
 async def get_rubric_society(
     rubric_api: Annotated[RubricAPI, Depends(get_rubric_api)],

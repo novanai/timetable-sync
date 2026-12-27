@@ -5,6 +5,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Awaitable, Callable
 
+import aiohttp
 import glide
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +22,8 @@ from src.v3.routes import timetable_router as v3_timetable_router
 logger = logging.getLogger(__name__)
 
 CACHE_READY = asyncio.Event()
+
+UNIVERSITY_DOMAIN = "dcustudentlife"
 
 
 async def load_all_categories_to_cache(timetable_api: TimetableAPI) -> None:
@@ -89,7 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         os.environ["VALKEY_HOST"], int(os.environ["VALKEY_PORT"])
     )
     timetable_api = TimetableAPI(valkey_cache)
-    rubric_api = RubricAPI()
+    rubric_api = RubricAPI(aiohttp.ClientSession(), UNIVERSITY_DOMAIN)
 
     await populate_cache(timetable_api)
 
