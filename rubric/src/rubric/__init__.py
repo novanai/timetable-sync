@@ -1,4 +1,5 @@
 from .api import RubricAPI, RubricAPIError
+from .cache import ValkeyCache
 from .models import (
     Application,
     BasicEvent,
@@ -69,6 +70,7 @@ __all__ = [
     "TicketDetails",
     "TicketStatus",
     "University",
+    "ValkeyCache",
     "and_then",
     "str_to_datetime",
     "strip_html",
