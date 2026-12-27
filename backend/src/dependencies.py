@@ -1,3 +1,4 @@
+# ruff: noqa: TC002
 from fastapi import Request
 from rubric import RubricAPI
 from timetable.api import API as TimetableAPI  # noqa: N811

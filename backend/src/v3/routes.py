@@ -1,5 +1,5 @@
 import collections
-import datetime
+import datetime as dt
 import enum
 import logging
 import time
@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Resp
 from rubric import BasicEvent, RubricAPI
 from rubric import __version__ as rubric_version
 from timetable import models, utils
-from timetable.api import API as TimetableAPI  # noqa: N811
+from timetable.api import API as TimetableAPI  # noqa: N811,TC002
 
 from src import metrics
 from src.dependencies import (
@@ -110,12 +110,13 @@ async def get_timetable_category_item(
 
 @timetable_router.get("/category/{category_type}/items/{item_id}/events")
 async def get_timetable_category_item_events(
+    *,
     timetable_api: Annotated[TimetableAPI, Depends(get_timetable_api)],
     category_type: Annotated[CategoryType, Path()],
     item_id: Annotated[UUID, Path()],
-    start: Annotated[datetime.datetime | None, Query()] = None,
-    end: Annotated[datetime.datetime | None, Query()] = None,
-    extra_details: Annotated[ExtraDetails, Query()] = ExtraDetails.NONE,
+    start: Annotated[dt.datetime | None, Query()] = None,
+    end: Annotated[dt.datetime | None, Query()] = None,
+    extra_details: Annotated[ExtraDetails, Query()] = ExtraDetails.NONE,  # noqa: ARG001
     media_type: Annotated[str, Header()] = "text/calendar",
 ) -> Response:
     start_ = time.perf_counter()
@@ -130,8 +131,7 @@ async def get_timetable_category_item_events(
         timetable = utils.to_ics_file(events)
     else:
         assert media_type == "application/json"
-        # TODO: handle extra_details
-        # display = extra_details is ExtraDetails.ALL
+        # TODO: handle extra_details (filtering is not implemented yet)
         timetable = msgspec.json.encode(events)
 
     duration = time.perf_counter() - start_
@@ -162,6 +162,7 @@ async def get_timetable_category_item_events(
     "/events",
 )
 async def get_timetable_calendar_events(
+    *,
     timetable_api: Annotated[TimetableAPI, Depends(get_timetable_api)],
     course: Annotated[
         list[UUID],
@@ -175,9 +176,9 @@ async def get_timetable_calendar_events(
         list[UUID],
         Query(),
     ] = [],
-    start: Annotated[datetime.datetime | None, Query()] = None,
-    end: Annotated[datetime.datetime | None, Query()] = None,
-    extra_details: Annotated[ExtraDetails, Query()] = ExtraDetails.NONE,
+    start: Annotated[dt.datetime | None, Query()] = None,
+    end: Annotated[dt.datetime | None, Query()] = None,
+    extra_details: Annotated[ExtraDetails, Query()] = ExtraDetails.NONE,  # noqa: ARG001
     media_type: Annotated[str, Header()] = "text/calendar",
 ) -> Response:
     start_ = time.perf_counter()
@@ -201,8 +202,7 @@ async def get_timetable_calendar_events(
         timetable = utils.to_ics_file(events)
     else:
         assert media_type == "application/json"
-        # TODO: handle extra_details
-        # display = extra_details is ExtraDetails.ALL
+        # TODO: handle extra_details (filtering is not implemented yet)
         timetable = msgspec.json.encode(events)
 
     duration = time.perf_counter() - start_
@@ -248,7 +248,7 @@ def generate_rubric_ical_file(
         "PRODID", f"-//timetable.redbrick.dcu.ie//TimetableSync {rubric_version}//EN"
     )
     calendar.add("VERSION", "2.0")
-    calendar.add("DTSTAMP", datetime.datetime.now(datetime.timezone.utc))
+    calendar.add("DTSTAMP", dt.datetime.now(dt.timezone.utc))
 
     for society_name, events in societies.items():
         for event in events:
@@ -256,7 +256,7 @@ def generate_rubric_ical_file(
             ical_event.add("UID", uuid.uuid4())
             ical_event.add("LAST-MODIFIED", event.date)
             ical_event.add("DTSTART", event.date)
-            ical_event.add("DTEND", event.date + datetime.timedelta(hours=1))
+            ical_event.add("DTEND", event.date + dt.timedelta(hours=1))
             ical_event.add("DTSTAMP", event.date)
             ical_event.add("SUMMARY", f"{event.title} [{society_name}]")
             description = event.subtitle or event.info or ""
