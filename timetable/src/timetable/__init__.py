@@ -20,11 +20,11 @@ from .models import (
     Location,
     Semester,
 )
-from .types import is_str_list
 from .utils import (
-    calc_start_end_range,
     default_year_start_end_dates,
+    is_str_list,
     parse_weeks,
+    resolve_date_range,
     title_case,
     to_ics_file,
 )
@@ -52,10 +52,10 @@ __all__ = [
     "Location",
     "Semester",
     "ValkeyCache",
-    "calc_start_end_range",
     "default_year_start_end_dates",
     "is_str_list",
     "parse_weeks",
+    "resolve_date_range",
     "title_case",
     "to_ics_file",
 ]
