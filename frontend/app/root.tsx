@@ -1,234 +1,226 @@
 import type { Route } from "./+types/root";
-import { useEffect } from 'react';
-import { themeChange } from 'theme-change';
 import {
-  isRouteErrorResponse,
-  Links,
-  Meta,
-  NavLink,
-  Outlet,
-  Scripts,
-  ScrollRestoration,
+    ActionIcon,
+    Anchor,
+    AppShell,
+    Burger,
+    ColorSchemeScript,
+    Drawer,
+    Group,
+    MantineProvider,
+    Stack,
+    Text,
+    useMantineColorScheme,
+} from "@mantine/core";
+import { useMounted } from "@mantine/hooks";
+import { IconBrandGithub, IconMoon, IconSun } from "@tabler/icons-react";
+import "@mantine/core/styles.css";
+// ‼️ Mantine styles must be imported in this order: core, then dates, then schedule.
+import "@mantine/dates/styles.css";
+import "@mantine/schedule/styles.css";
+import { useState } from "react";
+import {
+    isRouteErrorResponse,
+    Link,
+    Links,
+    Meta,
+    Outlet,
+    Scripts,
+    ScrollRestoration,
+    useLocation,
 } from "react-router";
-import { FaSun, FaMoon, FaGithub } from 'react-icons/fa';
-import { MdOutlineKeyboardArrowDown } from "react-icons/md";
-import "./app.css";
-
-export const links: Route.LinksFunction = () => [
-  { rel: "preconnect", href: "https://fonts.googleapis.com" },
-  {
-    rel: "preconnect",
-    href: "https://fonts.gstatic.com",
-    crossOrigin: "anonymous",
-  },
-  {
-    rel: "stylesheet",
-    href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
-  },
-];
 
 const pages = [
-  { name: "Home", path: "/", external: false },
-  { name: "Timetable Viewer", path: "/timetable", external: false },
-  { name: "Timetable Generator", path: "/generator", external: false },
-  { name: "API Documentation", path: "/api/docs", external: true },
-]
+    { name: "Home", path: "/", external: false },
+    { name: "Timetable Viewer", path: "/timetable", external: false },
+    { name: "Timetable Generator", path: "/generator", external: false },
+    { name: "API Documentation", path: "/api/docs", external: true },
+] as const;
 
-function PageLink({ page }: { page: (typeof pages)[number] }) {
-  return page.external ? (
-    <a
-      href={page.path}
-      className="hover:text-primary"
-      target="_blank"
-      rel="noopener noreferrer"
-    >
-      {page.name}
-    </a>
-  ) : (
-    <NavLink
-      to={page.path}
-      className={({ isActive }) =>
-        isActive ? "text-primary font-bold" : "hover:text-primary"
-      }
-    >
-      {page.name}
-    </NavLink>
-  );
+type Page = (typeof pages)[number];
+
+function PageLink({ page, onNavigate }: { page: Page; onNavigate?: () => void }) {
+    const { pathname } = useLocation();
+    const active = !page.external && pathname === page.path;
+
+    return page.external ? (
+        <Anchor
+            href={page.path}
+            target="_blank"
+            rel="noopener noreferrer"
+            c={active ? undefined : "dimmed"}
+            onClick={onNavigate}
+        >
+            {page.name}
+        </Anchor>
+    ) : (
+        <Anchor
+            component={Link}
+            to={page.path}
+            c={active ? undefined : "dimmed"}
+            fw={active ? 600 : 400}
+            onClick={onNavigate}
+        >
+            {page.name}
+        </Anchor>
+    );
 }
 
-const themes = [
-  {
-    group: "Light",
-    icon: <FaSun size={48} />,
-    themeList: [
-      { name: "Blue", value: "winter" },
-      { name: "Yellow", value: "bumblebee" },
-      { name: "Green", value: "emerald" },
-    ],
-  },
-  {
-    group: "Dark",
-    icon: <FaMoon size={48} />,
-    themeList: [
-      { name: "Blue", value: "night" },
-      { name: "Pink", value: "dracula" },
-      { name: "Green", value: "forest" },
-    ],
-  },
-]
+function ThemeToggle() {
+    const { colorScheme, toggleColorScheme } = useMantineColorScheme();
+    // The scheme is read from localStorage, so only render the icon client-side
+    // to avoid a hydration mismatch.
+    const mounted = useMounted();
+
+    return (
+        <ActionIcon variant="subtle" onClick={toggleColorScheme} aria-label="Toggle color scheme">
+            {mounted && colorScheme === "dark" ? <IconSun size={20} /> : <IconMoon size={20} />}
+        </ActionIcon>
+    );
+}
+
+function HeaderNav() {
+    const [opened, setOpened] = useState(false);
+
+    return (
+        <Group h="100%" px="md" gap="md">
+            <Burger
+                opened={opened}
+                onClick={() => setOpened((value) => !value)}
+                hiddenFrom="sm"
+                size="sm"
+            />
+            <Anchor component={Link} to="/" size="xl" fw={700} underline="never">
+                TimetableSync
+            </Anchor>
+            <Group visibleFrom="sm" gap="lg">
+                {pages.map((page) => (
+                    <PageLink key={page.path} page={page} />
+                ))}
+            </Group>
+            <Group gap="xs" ml="auto">
+                <ActionIcon
+                    component="a"
+                    href="https://github.com/novanai/timetable-sync"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    variant="subtle"
+                    aria-label="GitHub repository"
+                >
+                    <IconBrandGithub size={20} />
+                </ActionIcon>
+                <ThemeToggle />
+            </Group>
+
+            <Drawer
+                opened={opened}
+                onClose={() => setOpened(false)}
+                title="Menu"
+                position="left"
+                size={280}
+            >
+                <Stack gap="md">
+                    {pages.map((page) => (
+                        <PageLink
+                            key={page.path}
+                            page={page}
+                            onNavigate={() => setOpened(false)}
+                        />
+                    ))}
+                </Stack>
+            </Drawer>
+        </Group>
+    );
+}
+
+export const links: Route.LinksFunction = () => [
+    { rel: "preconnect", href: "https://fonts.googleapis.com" },
+    {
+        rel: "preconnect",
+        href: "https://fonts.gstatic.com",
+        crossOrigin: "anonymous",
+    },
+    {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap",
+    },
+];
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  useEffect(() => {
-    themeChange(false)
-  }, []);
-
-  return (
-    <html lang="en">
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <Meta />
-        <Links />
-      </head>
-      <body>
-        <div className="min-h-screen flex flex-col bg-base-100">
-          <div className="navbar">
-            <div className="navbar-start">
-              <div className="dropdown">
-                <div tabIndex={0} role="button" className="btn btn-ghost lg:hidden hover:bg-base-300 border-none">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-5 w-5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth="2"
-                      d="M4 6h16M4 12h8m-8 6h16"
-                    />
-                  </svg>
-                </div>
-                <ul
-                  tabIndex={0}
-                  className="menu menu-sm dropdown-content bg-base-100 rounded-box z-[1] mt-3 w-52 p-2 shadow"
+    return (
+        <html lang="en">
+            <head>
+                <meta charSet="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <Meta />
+                <Links />
+                <ColorSchemeScript />
+            </head>
+            <body>
+                <MantineProvider
+                    theme={{
+                        primaryColor: "blue",
+                        fontFamily:
+                            '"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
+                    }}
                 >
-                  {pages.map((page) => (
-                    <li key={page.path}>
-                      <PageLink page={page} />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <a className="btn btn-ghost text-xl hover:bg-base-300 border-none" href="/">TimetableSync</a>
-            </div>
-            <div className="navbar-center hidden lg:flex">
-              <ul className="menu menu-horizontal">
-                {pages.map((page) => (
-                  <li key={page.path}>
-                    <PageLink page={page} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div className="navbar-end">
-              <a href="https://github.com/novanai/timetable-sync" target="_blank" className="btn btn-ghost border-none hover:text-primary hover:bg-inherit hover:shadow-none">
-                <FaGithub size={28} />
-              </a>
-              <div className="dropdown dropdown-end">
-                <div tabIndex={0} role="button" className="btn hover:bg-base-300 border-none m-1">
-                  Theme
-                  <MdOutlineKeyboardArrowDown />
-                </div>
-                <ul tabIndex={-1} className="dropdown-content bg-base-300 rounded-box z-1 w-52 p-2 shadow-2xl">
-                  {themes.map(({ group, icon, themeList }) => (
-                    <div key={group}>
-                      <div className="divider gap-1">
-                        {icon}
-                        <span>{group}</span>
-                      </div>
+                    <AppShell header={{ height: 60 }} footer={{ height: 80 }} padding="md">
+                        <AppShell.Header>
+                            <HeaderNav />
+                        </AppShell.Header>
 
-                      {themeList.map(({ name, value }) => (
-                        <li key={value}>
-                          <label className="btn btn-sm btn-block btn-ghost justify-start has-[input:checked]:bg-base-100">
-                            <input
-                              type="radio"
-                              name="theme-dropdown"
-                              className="theme-controller hidden"
-                              aria-label={name}
-                              data-set-theme={value}
-                            />
+                        <AppShell.Main>{children}</AppShell.Main>
 
-                            <span
-                              data-theme={value}
-                              className="w-3 h-3 rounded-full bg-primary"
-                            />
-
-                            <span>{name}</span>
-                          </label>
-                        </li>
-                      ))}
-                    </div>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 m-4">
-            {children}
-          </div>
-
-          <div className="footer footer-center bg-primary text-primary-content p-4 mt-4">
-            <div>
-              <p>
-                Made with ❤️ by <a href="https://github.com/novanai" className="link">nova</a>
-              </p>
-              <p>
-                Powered by <a href="https://redbrick.dcu.ie" className="link">Redbrick</a>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <ScrollRestoration />
-        <Scripts />
-      </body>
-    </html>
-  );
+                        <AppShell.Footer>
+                            <Stack gap={0} align="center" justify="center" h="100%">
+                                <Text size="sm" c="dimmed">
+                                    Made with ❤️ by{" "}
+                                    <Anchor href="https://github.com/novanai">nova</Anchor>
+                                </Text>
+                                <Text size="sm" c="dimmed">
+                                    Powered by{" "}
+                                    <Anchor href="https://redbrick.dcu.ie">Redbrick</Anchor>
+                                </Text>
+                            </Stack>
+                        </AppShell.Footer>
+                    </AppShell>
+                </MantineProvider>
+                <ScrollRestoration />
+                <Scripts />
+            </body>
+        </html>
+    );
 }
 
 export default function App() {
-  return <Outlet />;
+    return <Outlet />;
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  let message = "Oops!";
-  let details = "An unexpected error occurred.";
-  let stack: string | undefined;
+    let message = "Oops!";
+    let details = "An unexpected error occurred.";
+    let stack: string | undefined;
 
-  if (isRouteErrorResponse(error)) {
-    message = error.status === 404 ? "404" : "Error";
-    details =
-      error.status === 404
-        ? "The requested page could not be found."
-        : error.statusText || details;
-  } else if (import.meta.env.DEV && error && error instanceof Error) {
-    details = error.message;
-    stack = error.stack;
-  }
+    if (isRouteErrorResponse(error)) {
+        message = error.status === 404 ? "404" : "Error";
+        details =
+            error.status === 404
+                ? "The requested page could not be found."
+                : error.statusText || details;
+    } else if (import.meta.env.DEV && error && error instanceof Error) {
+        details = error.message;
+        stack = error.stack;
+    }
 
-  return (
-    <main className="pt-16 p-4 container mx-auto">
-      <h1>{message}</h1>
-      <p>{details}</p>
-      {stack && (
-        <pre className="w-full p-4 overflow-x-auto">
-          <code>{stack}</code>
-        </pre>
-      )}
-    </main>
-  );
+    return (
+        <main>
+            <h1>{message}</h1>
+            <p>{details}</p>
+            {stack && (
+                <pre style={{ width: "100%", padding: "1rem", overflowX: "auto" }}>
+                    <code>{stack}</code>
+                </pre>
+            )}
+        </main>
+    );
 }

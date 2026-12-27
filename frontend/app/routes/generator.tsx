@@ -1,7 +1,7 @@
 import type { Route } from "./+types/generator";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Tab, Tabs, TabList, TabPanel } from "react-tabs";
-import ThemeSelect from "~/components/ThemeSelect";
+import { Tabs, Title } from "@mantine/core";
+import { useCallback, useEffect, useState } from "react";
+import SearchSelect from "~/components/SearchSelect";
 import UrlBlock from "~/components/UrlBlock";
 import {
     emptySelections,
@@ -24,9 +24,12 @@ export function meta(_args: Route.MetaArgs) {
 export default function Generator() {
     const [selections, setSelections] = useState<Selections>(emptySelections);
     const [societyOptions, setSocietyOptions] = useState<readonly Option[]>([]);
+    const [activeTab, setActiveTab] = useState<CategoryId>(TIMETABLE_CATEGORIES[0].id);
 
     const [urls, setUrls] = useState({ timetable: "", society: "" });
 
+    // The generated URLs are absolute (they're meant to be pasted into external
+    // calendar apps), so they can only be built on the client.
     useEffect(() => {
         const timetableParams = new URLSearchParams();
         for (const { id } of TIMETABLE_CATEGORIES) {
@@ -52,45 +55,49 @@ export default function Generator() {
         []
     );
 
-    const loadOptions = useMemo(() => {
-        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
-        for (const { id } of TIMETABLE_CATEGORIES) {
-            loaders[id] = (query) => searchCategoryItems(id, query);
-        }
-        return loaders;
-    }, []);
+    const loadCategoryOptions = useCallback(
+        (id: CategoryId) => (query: string) => searchCategoryItems(id, query),
+        []
+    );
 
     return (
-        <div className="mx-4 md:mx-16 lg:mx-32">
-            <h1 className="text-2xl font-bold mb-2">Timetable</h1>
+        <div>
+            <Title order={2} mb="xs">
+                Timetable
+            </Title>
 
-            <Tabs className="mb-4">
-                <TabList>
+            <Tabs
+                value={activeTab}
+                onChange={(value) => setActiveTab(value as CategoryId)}
+                mb="md"
+            >
+                <Tabs.List>
                     {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                        <Tab key={id}>{label}</Tab>
+                        <Tabs.Tab key={id} value={id}>
+                            {label}
+                        </Tabs.Tab>
                     ))}
-                </TabList>
-
-                {TIMETABLE_CATEGORIES.map(({ id }) => (
-                    <TabPanel key={id}>
-                        <ThemeSelect
-                            name={`select-${id}`}
-                            placeholder={`Choose ${id}...`}
-                            searchNoun={id}
-                            loadOptions={loadOptions[id]}
-                            value={selections[id]}
-                            onChange={updateSelection(id)}
-                        />
-                    </TabPanel>
-                ))}
+                </Tabs.List>
             </Tabs>
+
+            <SearchSelect
+                key={activeTab}
+                name={`select-${activeTab}`}
+                placeholder={`Choose ${activeTab}...`}
+                searchNoun={activeTab}
+                loadOptions={loadCategoryOptions(activeTab)}
+                value={selections[activeTab]}
+                onChange={updateSelection(activeTab)}
+            />
 
             <UrlBlock url={urls.timetable} />
 
-            <h1 className="text-2xl font-bold mb-2">Clubs &amp; Societies</h1>
+            <Title order={2} mb="xs">
+                Clubs &amp; Societies
+            </Title>
 
-            <div className="mb-4">
-                <ThemeSelect
+            <div style={{ marginBottom: "1rem" }}>
+                <SearchSelect
                     name="select-society"
                     placeholder="Choose a society..."
                     searchNoun="society"
