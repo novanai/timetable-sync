@@ -1,6 +1,6 @@
 import type { Route } from "./+types/generator";
-import { Tabs, Title } from "@mantine/core";
-import { useCallback, useEffect, useState } from "react";
+import { Container, Stack, Title } from "@mantine/core";
+import { useEffect, useMemo, useState } from "react";
 import SearchSelect from "~/components/SearchSelect";
 import UrlBlock from "~/components/UrlBlock";
 import {
@@ -24,7 +24,6 @@ export function meta(_args: Route.MetaArgs) {
 export default function Generator() {
     const [selections, setSelections] = useState<Selections>(emptySelections);
     const [societyOptions, setSocietyOptions] = useState<readonly Option[]>([]);
-    const [activeTab, setActiveTab] = useState<CategoryId>(TIMETABLE_CATEGORIES[0].id);
 
     const [urls, setUrls] = useState({ timetable: "", society: "" });
 
@@ -49,46 +48,38 @@ export default function Generator() {
         });
     }, [selections, societyOptions]);
 
-    const updateSelection = useCallback(
-        (id: CategoryId) => (options: readonly Option[]) =>
-            setSelections((prev) => ({ ...prev, [id]: options })),
-        []
-    );
-
-    const loadCategoryOptions = useCallback(
-        (id: CategoryId) => (query: string) => searchCategoryItems(id, query),
-        []
-    );
+    // Stable per-category option loaders (SearchSelect re-fetches whenever its
+    // loadOptions reference changes, so these are memoised once).
+    const loadOptions = useMemo(() => {
+        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
+        for (const { id } of TIMETABLE_CATEGORIES) {
+            loaders[id] = (query) => searchCategoryItems(id, query);
+        }
+        return loaders;
+    }, []);
 
     return (
-        <div>
+        <Container size="sm">
             <Title order={2} mb="xs">
                 Timetable
             </Title>
 
-            <Tabs
-                value={activeTab}
-                onChange={(value) => setActiveTab(value as CategoryId)}
-                mb="md"
-            >
-                <Tabs.List>
-                    {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                        <Tabs.Tab key={id} value={id}>
-                            {label}
-                        </Tabs.Tab>
-                    ))}
-                </Tabs.List>
-            </Tabs>
-
-            <SearchSelect
-                key={activeTab}
-                name={`select-${activeTab}`}
-                placeholder={`Choose ${activeTab}...`}
-                searchNoun={activeTab}
-                loadOptions={loadCategoryOptions(activeTab)}
-                value={selections[activeTab]}
-                onChange={updateSelection(activeTab)}
-            />
+            <Stack gap="md" mb="md">
+                {TIMETABLE_CATEGORIES.map(({ id, label }) => (
+                    <SearchSelect
+                        key={id}
+                        name={`select-${id}`}
+                        label={label}
+                        placeholder={`Choose ${id}s...`}
+                        searchNoun={id}
+                        loadOptions={loadOptions[id]}
+                        value={selections[id]}
+                        onChange={(options) =>
+                            setSelections((prev) => ({ ...prev, [id]: options }))
+                        }
+                    />
+                ))}
+            </Stack>
 
             <UrlBlock url={urls.timetable} />
 
@@ -96,18 +87,19 @@ export default function Generator() {
                 Clubs &amp; Societies
             </Title>
 
-            <div style={{ marginBottom: "1rem" }}>
+            <Stack gap="md" mb="md">
                 <SearchSelect
                     name="select-society"
+                    label="Club / Society"
                     placeholder="Choose a society..."
                     searchNoun="society"
                     loadOptions={searchSocieties}
                     value={societyOptions}
                     onChange={setSocietyOptions}
                 />
-            </div>
+            </Stack>
 
             <UrlBlock url={urls.society} />
-        </div>
+        </Container>
     );
 }

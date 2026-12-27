@@ -3,17 +3,18 @@ import {
     ActionIcon,
     Anchor,
     AppShell,
+    Box,
     Burger,
     ColorSchemeScript,
     Drawer,
     Group,
+    Menu,
     MantineProvider,
     Stack,
     Text,
-    useMantineColorScheme,
 } from "@mantine/core";
-import { useMounted } from "@mantine/hooks";
-import { IconBrandGithub, IconMoon, IconSun } from "@tabler/icons-react";
+import { useLocalStorage, useMounted } from "@mantine/hooks";
+import { IconBrandGithub, IconCheck, IconPalette } from "@tabler/icons-react";
 import "@mantine/core/styles.css";
 // ‼️ Mantine styles must be imported in this order: core, then dates, then schedule.
 import "@mantine/dates/styles.css";
@@ -29,6 +30,7 @@ import {
     ScrollRestoration,
     useLocation,
 } from "react-router";
+import { DEFAULT_THEME_ID, getTheme, THEMES, type ThemeId } from "~/lib/themes";
 
 const pages = [
     { name: "Home", path: "/", external: false },
@@ -66,16 +68,57 @@ function PageLink({ page, onNavigate }: { page: Page; onNavigate?: () => void })
     );
 }
 
-function ThemeToggle() {
-    const { colorScheme, toggleColorScheme } = useMantineColorScheme();
-    // The scheme is read from localStorage, so only render the icon client-side
-    // to avoid a hydration mismatch.
+function ThemeSwatch({ color }: { color: string }) {
+    return (
+        <Box
+            w={12}
+            h={12}
+            style={{ borderRadius: "50%", backgroundColor: `var(--mantine-color-${color}-filled)` }}
+        />
+    );
+}
+
+/**
+ * Replaces the old daisyUI theme dropdown: each theme is a primary colour
+ * plus a light/dark scheme, persisted to localStorage.
+ */
+function ThemePicker() {
+    // getInitialValueInEffect defaults to true, so the first (server) render
+    // and the first client render both use the default theme — the stored
+    // value is applied in an effect, avoiding a hydration mismatch.
+    const [themeId, setThemeId] = useLocalStorage<ThemeId>({
+        key: "app-theme",
+        defaultValue: DEFAULT_THEME_ID,
+    });
     const mounted = useMounted();
 
     return (
-        <ActionIcon variant="subtle" onClick={toggleColorScheme} aria-label="Toggle color scheme">
-            {mounted && colorScheme === "dark" ? <IconSun size={20} /> : <IconMoon size={20} />}
-        </ActionIcon>
+        <Menu position="bottom-end">
+            <Menu.Target>
+                <ActionIcon variant="subtle" aria-label="Change theme">
+                    <IconPalette size={20} />
+                </ActionIcon>
+            </Menu.Target>
+            <Menu.Dropdown>
+                {(["Light", "Dark"] as const).map((group) => (
+                    <div key={group}>
+                        <Menu.Label>{group}</Menu.Label>
+                        {THEMES.filter((theme) => theme.group === group).map((theme) => (
+                            <Menu.Item
+                                key={theme.id}
+                                onClick={() => setThemeId(theme.id)}
+                                leftSection={<ThemeSwatch color={theme.primaryColor} />}
+                                rightSection={
+                                    mounted && themeId === theme.id ? <IconCheck size={14} /> : undefined
+                                }
+                            >
+                                {theme.name}
+                            </Menu.Item>
+                        ))}
+                    </div>
+                ))}
+            </Menu.Dropdown>
+        </Menu>
     );
 }
 
@@ -109,7 +152,7 @@ function HeaderNav() {
                 >
                     <IconBrandGithub size={20} />
                 </ActionIcon>
-                <ThemeToggle />
+                <ThemePicker />
             </Group>
 
             <Drawer
@@ -147,6 +190,12 @@ export const links: Route.LinksFunction = () => [
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
+    const [themeId] = useLocalStorage<ThemeId>({
+        key: "app-theme",
+        defaultValue: DEFAULT_THEME_ID,
+    });
+    const theme = getTheme(themeId);
+
     return (
         <html lang="en">
             <head>
@@ -158,32 +207,44 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </head>
             <body>
                 <MantineProvider
+                    forceColorScheme={theme.colorScheme}
                     theme={{
-                        primaryColor: "blue",
+                        primaryColor: theme.primaryColor,
                         fontFamily:
                             '"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
                     }}
                 >
-                    <AppShell header={{ height: 60 }} footer={{ height: 80 }} padding="md">
+                    <AppShell header={{ height: 60 }} padding="md">
                         <AppShell.Header>
                             <HeaderNav />
                         </AppShell.Header>
 
                         <AppShell.Main>{children}</AppShell.Main>
-
-                        <AppShell.Footer>
-                            <Stack gap={0} align="center" justify="center" h="100%">
-                                <Text size="sm" c="dimmed">
-                                    Made with ❤️ by{" "}
-                                    <Anchor href="https://github.com/novanai">nova</Anchor>
-                                </Text>
-                                <Text size="sm" c="dimmed">
-                                    Powered by{" "}
-                                    <Anchor href="https://redbrick.dcu.ie">Redbrick</Anchor>
-                                </Text>
-                            </Stack>
-                        </AppShell.Footer>
                     </AppShell>
+                    <Box component="footer" pb="md">
+                        <Stack gap={0} align="center">
+                            <Text size="sm" c="dimmed">
+                                Made with ❤️ by{" "}
+                                <Anchor
+                                    href="https://github.com/novanai"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    nova
+                                </Anchor>
+                            </Text>
+                            <Text size="sm" c="dimmed">
+                                Powered by{" "}
+                                <Anchor
+                                    href="https://redbrick.dcu.ie"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    Redbrick
+                                </Anchor>
+                            </Text>
+                        </Stack>
+                    </Box>
                 </MantineProvider>
                 <ScrollRestoration />
                 <Scripts />
