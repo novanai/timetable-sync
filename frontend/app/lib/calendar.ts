@@ -2,10 +2,11 @@
  * Calendar helpers: parsing API payloads into `@mantine/schedule` events,
  * week formatting and per-course event colours.
  */
+import type { MantineColor } from "@mantine/core";
 import type { ScheduleEventData } from "@mantine/schedule";
+import ColorHashModule from "color-hash";
 import dayjs from "dayjs";
 import "dayjs/locale/en-gb"; // weeks start on Monday
-import ColorHashModule from "color-hash";
 
 dayjs.locale("en-gb");
 
@@ -15,7 +16,7 @@ const EVENT_TIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
 type ColorHashCtor = new (options: {
     lightness: number[];
     saturation: number[];
-}) => { hex(input: string): string };
+}) => { hsl(input: string): [number, number, number] };
 
 // color-hash@2 wraps its class in `.default` when loaded as CJS, and the
 // interop shape differs between Vite dev SSR and the production bundle —
@@ -23,11 +24,34 @@ type ColorHashCtor = new (options: {
 const ColorHash = ((ColorHashModule as unknown as { default?: ColorHashCtor }).default ??
     (ColorHashModule as unknown as ColorHashCtor)) as ColorHashCtor;
 
-const colorHash = new ColorHash({ lightness: [0.6, 0.7, 0.8], saturation: [0.4, 0.5, 0.6] });
+// Single lightness/saturation values: only the hashed hue is of interest —
+// it decides which palette colour an event gets.
+const colorHash = new ColorHash({ lightness: [0.5], saturation: [0.8] });
 
-/** Stable colour for a course event, based on its first word (e.g. "CC123 ..."). */
-export function eventColor(title: string): string {
-    return colorHash.hex(title.split(" ")[0]);
+/**
+ * Palette of Mantine theme colours used for events, ordered by hue so the
+ * hashed hue roughly matches the colour's own hue. Using theme colour names
+ * (rather than arbitrary hex) means Mantine's variant colour resolver
+ * produces readable background/text combinations in both light and dark mode.
+ */
+const EVENT_COLORS: readonly MantineColor[] = [
+    "orange",
+    "yellow",
+    "lime",
+    "green",
+    "teal",
+    "cyan",
+    "blue",
+    "violet",
+    "grape",
+    "red",
+];
+
+/** Stable palette colour for a course, based on its first word (e.g. "CC123 ..."). */
+export function eventColor(title: string): MantineColor {
+    const [hue] = colorHash.hsl(title.split(" ")[0]);
+    const index = Math.floor((hue / 360) * EVENT_COLORS.length);
+    return EVENT_COLORS[Math.min(index, EVENT_COLORS.length - 1)];
 }
 
 type TimetableEventResource = {

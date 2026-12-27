@@ -1,9 +1,9 @@
 import type { Route } from "./+types/timetable";
-import { Modal, Tabs, Text } from "@mantine/core";
+import { Modal, Stack, Text } from "@mantine/core";
 import { useMediaQuery } from "@mantine/hooks";
-import { DayView, WeekView, type ScheduleEventData } from "@mantine/schedule";
+import { DayView, WeekView, type ScheduleEventData, type ScheduleViewLevel } from "@mantine/schedule";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import SearchSelect from "~/components/SearchSelect";
 import {
@@ -43,9 +43,11 @@ export default function Timetable() {
 
     const [events, setEvents] = useState<TimetableScheduleEvent[]>([]);
     const [selectedEvent, setSelectedEvent] = useState<TimetableScheduleEvent | null>(null);
-    const [activeTab, setActiveTab] = useState<CategoryId>(TIMETABLE_CATEGORIES[0].id);
     // The date currently shown by the schedule views, as `YYYY-MM-DD`.
     const [date, setDate] = useState(() => dayjs().format("YYYY-MM-DD"));
+    // View level chosen via the day/week/month/year buttons in the view header;
+    // `null` means "follow the screen size" (day on mobile, week otherwise).
+    const [viewLevel, setViewLevel] = useState<ScheduleViewLevel | null>(null);
 
     // Show a single day on small screens and a full week on larger ones.
     const isMobile = useMediaQuery("(max-width: 48em)");
@@ -110,62 +112,76 @@ export default function Timetable() {
         []
     );
 
-    const loadOptions = useCallback(
-        (query: string) => searchCategoryItems(activeTab, query),
-        [activeTab]
-    );
+    // Stable per-category option loaders (SearchSelect re-fetches whenever its
+    // loadOptions reference changes, so these are memoised once).
+    const loadOptions = useMemo(() => {
+        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
+        for (const { id } of TIMETABLE_CATEGORIES) {
+            loaders[id] = (query) => searchCategoryItems(id, query);
+        }
+        return loaders;
+    }, []);
 
     // The schedule views hand back their generic event type; ours just carries
     // the raw API payload, so cast once at the boundary.
     const handleEventClick = (event: ScheduleEventData) =>
         setSelectedEvent(event as TimetableScheduleEvent);
 
-    const scheduleView = isMobile ? (
-        <DayView
-            date={date}
-            onDateChange={setDate}
-            events={events}
-            startTime="08:00:00"
-            endTime="19:00:00"
-            startScrollTime="08:00:00"
-            withAllDaySlot={false}
-            onEventClick={handleEventClick}
-        />
-    ) : (
-        <WeekView
-            date={date}
-            onDateChange={setDate}
-            events={events}
-            startTime="08:00:00"
-            endTime="19:00:00"
-            startScrollTime="08:00:00"
-            withAllDaySlots={false}
-            highlightToday
-            onEventClick={handleEventClick}
-        />
-    );
+    // The view level to render: the user's choice if they clicked one of the
+    // day/week/month/year buttons, otherwise day on mobile and week otherwise.
+    const view = viewLevel ?? (isMobile ? "day" : "week");
+
+    // Props shared by every schedule view.
+    const viewProps = {
+        date,
+        onDateChange: setDate,
+        events,
+        onViewChange: setViewLevel,
+    };
+
+    // Only offer day and week views; month/year are not useful for a timetable.
+    const viewSelectProps = { views: ["day", "week"] as const satisfies readonly ScheduleViewLevel[] };
+
+    const scheduleView =
+        view === "day" ? (
+            <DayView
+                {...viewProps}
+                viewSelectProps={viewSelectProps}
+                startTime="08:00:00"
+                endTime="19:00:00"
+                startScrollTime="08:00:00"
+                withAllDaySlot={false}
+                onEventClick={handleEventClick}
+            />
+        ) : (
+            <WeekView
+                {...viewProps}
+                viewSelectProps={viewSelectProps}
+                startTime="08:00:00"
+                endTime="19:00:00"
+                startScrollTime="08:00:00"
+                withAllDaySlots={false}
+                highlightToday
+                onEventClick={handleEventClick}
+            />
+        );
 
     return (
         <>
-            <Tabs value={activeTab} onChange={(value) => setActiveTab(value as CategoryId)} mb="md">
-                <Tabs.List>
-                    {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                        <Tabs.Tab key={id} value={id}>
-                            {label}
-                        </Tabs.Tab>
-                    ))}
-                </Tabs.List>
-            </Tabs>
-
-            <SearchSelect
-                key={activeTab}
-                name={`select-${activeTab}`}
-                placeholder={`Choose ${activeTab}...`}
-                searchNoun={activeTab}
-                loadOptions={loadOptions}
-                value={selections[activeTab]}
-                onChange={updateSelection(activeTab)}
-            />
+            <Stack gap="md" mb="md">
+                {TIMETABLE_CATEGORIES.map(({ id, label }) => (
+                    <SearchSelect
+                        key={id}
+                        name={`select-${id}`}
+                        label={label}
+                        placeholder={`Choose ${id}s...`}
+                        searchNoun={id}
+                        loadOptions={loadOptions[id]}
+                        value={selections[id]}
+                        onChange={updateSelection(id)}
+                    />
+                ))}
+            </Stack>
 
             <div style={{ marginTop: "1rem" }}>{scheduleView}</div>
 

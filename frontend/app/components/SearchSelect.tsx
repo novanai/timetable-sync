@@ -7,6 +7,8 @@ const DEBOUNCE_MS = 300;
 
 type SearchSelectProps = {
     name: string;
+    /** Label rendered above the select; omit to rely on the placeholder alone. */
+    label?: string;
     placeholder: string;
     /** Noun used in the empty/no-options messages, e.g. "course". */
     searchNoun: string;
@@ -23,6 +25,7 @@ type SearchSelectProps = {
  */
 export default function SearchSelect({
     name,
+    label,
     placeholder,
     searchNoun,
     loadOptions,
@@ -80,6 +83,7 @@ export default function SearchSelect({
     return (
         <MultiSelect
             name={name}
+            label={label}
             placeholder={placeholder}
             searchable
             clearable

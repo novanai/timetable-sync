@@ -1,5 +1,5 @@
 import type { Route } from "./+types/home";
-import { Anchor, Title } from "@mantine/core";
+import { Anchor, Container, Title } from "@mantine/core";
 import { Link } from "react-router";
 
 export function meta(_args: Route.MetaArgs) {
@@ -13,7 +13,7 @@ const listStyle = { marginLeft: "1.25rem", marginBottom: "0.75rem" } as const;
 
 export default function Home() {
   return (
-    <div style={{ overflowWrap: "anywhere" }}>
+    <Container size="sm" style={{ overflowWrap: "anywhere" }}>
       <Title order={2} mb="xs">
         Add to Google Calendar
       </Title>
@@ -61,6 +61,6 @@ export default function Home() {
         which you can <Anchor component={Link} to="/generator">generate here</Anchor>,
         and download the generated iCal file when prompted.
       </p>
-    </div>
+    </Container>
   );
 }

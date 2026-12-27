@@ -1,4 +1,4 @@
-import { Button, Text } from "@mantine/core";
+import { Button, Group, Text } from "@mantine/core";
 import { IconClipboard } from "@tabler/icons-react";
 import { useEffect, useState } from "react";
 
@@ -25,16 +25,17 @@ export default function UrlBlock({ url }: UrlBlockProps) {
 
     return (
         <div style={{ marginBottom: "2rem" }}>
-            <Button
-                size="compact-sm"
-                color={copied ? "teal" : undefined}
-                onClick={handleCopy}
-                leftSection={<IconClipboard size={16} />}
-                style={{ marginBottom: "0.5rem" }}
-            >
-                {copied ? "Copied!" : "Copy URL"}
-            </Button>
-            <Text style={{ overflowWrap: "anywhere" }}>{url}</Text>
+            <Group gap="xs" wrap="nowrap" align="flex-start">
+                <Button
+                    size="compact-sm"
+                    color={copied ? "teal" : undefined}
+                    onClick={handleCopy}
+                    leftSection={<IconClipboard size={16} />}
+                >
+                    {copied ? "Copied!" : "Copy URL"}
+                </Button>
+                <Text style={{ flex: 1, overflowWrap: "anywhere" }}>{url}</Text>
+            </Group>
         </div>
     );
 }
