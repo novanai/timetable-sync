@@ -8,6 +8,13 @@ import aiohttp
 import msgspec
 from rapidfuzz import fuzz, process
 from rapidfuzz import utils as fuzz_utils
+from tenacity import (
+    RetryCallState,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_fixed,
+)
 
 from timetable import __version__, models, utils
 
@@ -18,6 +25,15 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://scientia-eu-v4-api-d1-03.azurewebsites.net/api/Public"
 INSTITUTION_IDENTITY = "a1fdee6b-68eb-47b8-b2ac-a4c60c8e6177"
+
+PAGE_CONCURRENCY = 8
+RETRY_ATTEMPTS = 4
+RETRY_WAIT_SECONDS = 5
+RETRIABLE_ERRORS = (aiohttp.ClientError, TimeoutError)
+
+def log_retry(retry_state: RetryCallState) -> None:
+    exception = retry_state.outcome.exception() if retry_state.outcome else None
+    logger.warning(f"API request failed, retrying: {exception!r}")
 
 
 def json_serialize(obj: typing.Any) -> str:
@@ -41,6 +57,13 @@ class API:
             self._session = aiohttp.ClientSession(json_serialize=json_serialize)
         return self._session
 
+    @retry(
+        stop=stop_after_attempt(RETRY_ATTEMPTS),
+        wait=wait_fixed(RETRY_WAIT_SECONDS),
+        retry=retry_if_exception_type(RETRIABLE_ERRORS),
+        before_sleep=log_retry,
+        reraise=True,
+    )
     async def _fetch_data(
         self,
         path: str,
@@ -63,31 +86,20 @@ class API:
         Any
             The fetched data.
         """
-        retries = 0
-        while True:
-            async with self.session.request(
-                "POST",
-                f"{BASE_URL}/{path}",
-                params=params,
-                headers={
-                    "Authorization": "Anonymous",
-                    "Content-type": "application/json",
-                    "User-Agent": f"TimetableSync/{__version__} (https://timetable.redbrick.dcu.ie)",
-                },
-                json=json_data,
-            ) as res:
-                if not res.ok:
-                    if retries == 3:
-                        logger.error(
-                            f"API Error: {res.status} {res.content_type} {(await res.read()).decode()}"
-                        )
-                        res.raise_for_status()
+        async with self.session.request(
+            "POST",
+            f"{BASE_URL}/{path}",
+            params=params,
+            headers={
+                "Authorization": "Anonymous",
+                "Content-type": "application/json",
+                "User-Agent": f"TimetableSync/{__version__} (https://timetable.redbrick.dcu.ie)",
+            },
+            json=json_data,
+        ) as res:
+            res.raise_for_status()
 
-                    retries += 1
-                    await asyncio.sleep(5)
-                    continue
-
-                return await res.json(loads=msgspec.json.decode)
+            return await res.json(loads=msgspec.json.decode)
 
     async def fetch_category(
         self,
@@ -140,17 +152,20 @@ class API:
         count = data["Count"]
 
         if total_pages > 1:
-            data = await asyncio.gather(
-                *(
-                    self._fetch_data(
+            semaphore = asyncio.Semaphore(PAGE_CONCURRENCY)
+
+            async def fetch_page(page_number: int) -> dict[str, typing.Any]:
+                async with semaphore:
+                    return await self._fetch_data(
                         f"CategoryTypes/{category_type.value}/Categories/FilterWithCache/{INSTITUTION_IDENTITY}",
                         params={
-                            "pageNumber": str(i),
+                            "pageNumber": str(page_number),
                             "query": query.strip() if query else "",
                         },
                     )
-                    for i in range(2, total_pages + 1)
-                ),
+
+            data = await asyncio.gather(
+                *(fetch_page(i) for i in range(2, total_pages + 1)),
                 return_exceptions=True,
             )
             for d in data:
