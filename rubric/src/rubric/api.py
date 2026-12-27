@@ -586,6 +586,7 @@ class RubricAPI:
         offset: int = 0,
         sort_direction: str = "asc",
         state: str | None = None,
+        university_id: int | None = None,
     ) -> JsonDict:
         """POST to the unified search endpoint.
 
@@ -609,6 +610,9 @@ class RubricAPI:
             Restrict the search to one state, e.g. 'Leinster'. Matched
             case-insensitively; unknown values are silently ignored and
             the default context is returned instead.
+        university_id
+            Restrict the search to one university. When omitted, the API picks
+            a default region context (IP-geolocation based).
 
         Returns
         -------
@@ -631,15 +635,19 @@ class RubricAPI:
         }
         if state is not None:
             details["state"] = state
+        if university_id is not None:
+            details["selectedUniversityId"] = university_id
         return await self._post(UNIFIED_SEARCH_ENDPOINT, details)
 
     async def search_societies(
         self,
+        *,
         query: str = "",
         limit: int = 10,
         offset: int = 0,
         sort_direction: str = "asc",
         state: str | None = None,
+        university_id: int | None = None,
     ) -> models.SocietySearchResults:
         """Search societies across all universities.
 
@@ -657,6 +665,9 @@ class RubricAPI:
             Restrict the search to one state, e.g. 'Leinster'. Matched
             case-insensitively; unknown values are silently ignored and
             the default context is returned instead.
+        university_id
+            Restrict the search to one university. When omitted, the API picks
+            a default region context (IP-geolocation based).
 
         Returns
         -------
@@ -676,6 +687,7 @@ class RubricAPI:
             offset=offset,
             sort_direction=sort_direction,
             state=state,
+            university_id=university_id,
         )
         return models.SocietySearchResults(
             total=data["totalItemCount"],
@@ -684,11 +696,13 @@ class RubricAPI:
 
     async def search_events(
         self,
+        *,
         query: str = "",
         limit: int = 10,
         offset: int = 0,
         sort_direction: str = "asc",
         state: str | None = None,
+        university_id: int | None = None,
     ) -> models.EventSearchResults:
         """Search events across all universities.
 
@@ -706,6 +720,9 @@ class RubricAPI:
             Restrict the search to one state, e.g. 'Leinster'. Matched
             case-insensitively; unknown values are silently ignored and
             the default context is returned instead.
+        university_id
+            Restrict the search to one university. When omitted, the API picks
+            a default region context (IP-geolocation based).
 
         Returns
         -------
@@ -725,6 +742,7 @@ class RubricAPI:
             offset=offset,
             sort_direction=sort_direction,
             state=state,
+            university_id=university_id,
         )
         return models.EventSearchResults(
             total=data["totalItemCount"],
