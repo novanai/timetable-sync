@@ -31,6 +31,7 @@ RETRY_ATTEMPTS = 4
 RETRY_WAIT_SECONDS = 5
 RETRIABLE_ERRORS = (aiohttp.ClientError, TimeoutError)
 
+
 def log_retry(retry_state: RetryCallState) -> None:
     exception = retry_state.outcome.exception() if retry_state.outcome else None
     logger.warning(f"API request failed, retrying: {exception!r}")

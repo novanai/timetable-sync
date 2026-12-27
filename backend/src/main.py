@@ -1,5 +1,5 @@
 import asyncio
-import datetime
+import datetime as dt
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -58,7 +58,7 @@ async def populate_cache(timetable_api: TimetableAPI) -> None:
         "cache_loading",
         "1",
         conditional_set=glide.ConditionalChange.ONLY_IF_DOES_NOT_EXIST,
-        expiry=glide.ExpirySet(glide.ExpiryType.SEC, datetime.timedelta(seconds=150)),
+        expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(seconds=150)),
     )
 
     if got_lock:
@@ -67,9 +67,7 @@ async def populate_cache(timetable_api: TimetableAPI) -> None:
             await client.set(
                 "cache_ready",
                 "1",
-                expiry=glide.ExpirySet(
-                    glide.ExpiryType.SEC, datetime.timedelta(days=1)
-                ),
+                expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(days=1)),
             )
 
             CACHE_READY.set()
