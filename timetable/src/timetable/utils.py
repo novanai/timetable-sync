@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import datetime as dt
+import functools
 import logging
 import re
 import typing
@@ -25,21 +26,26 @@ SPLIT_ON_WHITESPACE = re.compile(r"\s+")
 SPLIT_ON_HYPHENS = re.compile(r"-")
 
 
-def parse_weeks(weeks: str) -> list[int]:
-    """Parse a weeks string into a list of week numbers."""
-    groups = [w.strip() for w in weeks.split(",")]
+def is_str_list(val: list[typing.Any]) -> typing.TypeGuard[list[str]]:
+    """Determines whether all objects in the list are strings."""
+    return all(isinstance(x, str) for x in val)
 
+
+@functools.lru_cache(maxsize=4096)
+def parse_weeks(weeks: str) -> tuple[int, ...]:
+    """Parse a weeks string into a tuple of week numbers."""
     final: list[int] = []
 
-    for w in groups:
-        w = w.split("-")  # noqa: PLW2901
+    for group in weeks.split(","):
+        parts = group.strip().split("-")
 
-        if len(w) == 1:
-            final.append(int(w[0]))
-        elif len(w) == 2:
-            final.extend(list(range(int(w[0]), int(w[1]) + 1)))
+        if len(parts) == 1:
+            final.append(int(parts[0]))
+        elif len(parts) == 2:
+            final.extend(range(int(parts[0]), int(parts[1]) + 1))
 
-    return final
+    # tuple so cached callers can't mutate the shared object
+    return tuple(final)
 
 
 # TODO: this might need to include summer dates for those modules?
@@ -62,15 +68,14 @@ def default_year_start_end_dates() -> tuple[dt.datetime, dt.datetime]:
     return (start, end)
 
 
-# TODO: rename to something that makes sense
-def calc_start_end_range(
+def resolve_date_range(
     start: dt.datetime | None = None, end: dt.datetime | None = None
 ) -> tuple[dt.datetime, dt.datetime]:
+    """Resolve start/end datetimes for a query, defaulting to the academic year."""
     start_default, end_default = default_year_start_end_dates()
     start = (start or start_default).astimezone(dt.UTC)
     end = (end or end_default).astimezone(dt.UTC)
 
-    # TODO: is this warning necessary?
     if not (start_default <= start <= end_default) or not (
         start_default <= end <= end_default
     ):
@@ -78,7 +83,6 @@ def calc_start_end_range(
             f"{start} and {end} datetimes not within the current academic year range"
         )
 
-    # TODO: set end to start + 1 week if end before start
     if start > end:
         raise ValueError("Start datetime cannot be later than end datetime")
 
@@ -145,17 +149,23 @@ async def gather_events(
     )
     events: list[models.Event] = []
 
+    start: dt.datetime | None = None
+    end: dt.datetime | None = None
+    if start_date is not None or end_date is not None:
+        start, end = resolve_date_range(start_date, end_date)
+
     for group, identities in group_identities.items():
-        for identity in identities:
-            # timetable is cached
-            timetable = await api.get_category_item_timetable(
-                identity, start=start_date, end=end_date
-            )
-            if timetable:
-                events.extend(timetable.events)
+        timetables = await api.get_category_item_timetables(identities)
+        for identity, timetable in zip(identities, timetables, strict=True):
+            if timetable is None:
+                timetables_to_fetch[group].append(identity)
                 continue
 
-            timetables_to_fetch[group].append(identity)
+            if start is not None and end is not None:
+                timetable.events = [
+                    event for event in timetable.events if start <= event.start <= end
+                ]
+            events.extend(timetable.events)
 
     for group, identities in timetables_to_fetch.items():
         timetables = await api.fetch_category_items_timetables(
@@ -172,6 +182,7 @@ async def gather_events(
 
 # Converted to python and modified from
 # https://github.com/HubSpot/humanize/blob/master/src/humanize.js#L439-L475
+@functools.lru_cache(maxsize=4096)
 def title_case(text: str) -> str:
     def do_title_case(
         _text: str, hyphenated: bool = False, first_or_last: bool = True

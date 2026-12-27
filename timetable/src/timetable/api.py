@@ -139,41 +139,34 @@ class API:
 
         # NOTE: there is an "itemsPerPage" param but it does nothing,
         # every page is always 20 items
-        params: dict[str, str] = {
-            "pageNumber": "1",
-            "query": query.strip() if query else "",
-        }
+        query_param = query.strip() if query else ""
+        semaphore = asyncio.Semaphore(PAGE_CONCURRENCY)
 
-        data = await self._fetch_data(
-            f"CategoryTypes/{category_type.value}/Categories/FilterWithCache/{INSTITUTION_IDENTITY}",
-            params=params,
-        )
+        async def fetch_page(page_number: int) -> dict[str, typing.Any]:
+            async with semaphore:
+                return await self._fetch_data(
+                    f"CategoryTypes/{category_type.value}/Categories/FilterWithCache/{INSTITUTION_IDENTITY}",
+                    params={
+                        "pageNumber": str(page_number),
+                        "query": query_param,
+                    },
+                )
+
+        data = await fetch_page(1)
         total_pages = data["TotalPages"]
         results.extend(data["Results"])
         count = data["Count"]
 
         if total_pages > 1:
-            semaphore = asyncio.Semaphore(PAGE_CONCURRENCY)
-
-            async def fetch_page(page_number: int) -> dict[str, typing.Any]:
-                async with semaphore:
-                    return await self._fetch_data(
-                        f"CategoryTypes/{category_type.value}/Categories/FilterWithCache/{INSTITUTION_IDENTITY}",
-                        params={
-                            "pageNumber": str(page_number),
-                            "query": query.strip() if query else "",
-                        },
-                    )
-
-            data = await asyncio.gather(
+            pages = await asyncio.gather(
                 *(fetch_page(i) for i in range(2, total_pages + 1)),
                 return_exceptions=True,
             )
-            for d in data:
-                if isinstance(d, BaseException):
-                    raise d
+            for page in pages:
+                if isinstance(page, BaseException):
+                    raise page
 
-                results.extend(d["Results"])
+                results.extend(page["Results"])
 
         final_data = {"Results": results, "Count": count}
         category = models.Category[models.CategoryItem].from_payload(final_data)
@@ -184,18 +177,19 @@ class API:
                 category,
             )
 
-        # NOTE: pyright complains about this because of the way I manually set
-        # the item type but don't worry - it is correct and pyright can shut up
         if items_type is models.BasicCategoryItem:
-            return models.Category(  # pyright: ignore[reportReturnType]
-                items=[
-                    models.BasicCategoryItem(name=item.name, identity=item.identity)
-                    for item in category.items
-                ],
-                count=category.count,
+            return typing.cast(
+                "models.Category[models.CategoryItemT]",
+                models.Category(
+                    items=[
+                        models.BasicCategoryItem(name=item.name, identity=item.identity)
+                        for item in category.items
+                    ],
+                    count=category.count,
+                ),
             )
 
-        return category  # pyright: ignore[reportReturnType]
+        return typing.cast("models.Category[models.CategoryItemT]", category)
 
     async def get_category(
         self,
@@ -363,7 +357,7 @@ class API:
             cache = True
 
         start_default, end_default = utils.default_year_start_end_dates()
-        start, end = utils.calc_start_end_range(start, end)
+        start, end = utils.resolve_date_range(start, end)
 
         data = await self._fetch_data(
             f"CategoryTypes/Categories/Events/Filter/{INSTITUTION_IDENTITY}",
@@ -394,14 +388,13 @@ class API:
         timetables: list[models.CategoryItemTimetable] = []
         for timetable_data in data["CategoryEvents"]:
             timetable = models.CategoryItemTimetable.from_payload(timetable_data)
-
-            if cache:
-                await self.cache.set_category_item_timetable(timetable)
-
             timetable.events = list(
                 filter(lambda e: start <= e.start <= end, timetable.events)
             )
             timetables.append(timetable)
+
+        if cache:
+            await self.cache.set_category_item_timetables(timetables)
 
         return timetables
 
@@ -434,9 +427,27 @@ class API:
             return None
 
         if start or end:
-            start, end = utils.calc_start_end_range(start, end)
+            start, end = utils.resolve_date_range(start, end)
             timetable.events = list(
                 filter(lambda e: start <= e.start <= end, timetable.events)
             )
 
         return timetable
+
+    async def get_category_item_timetables(
+        self, item_identities: list[UUID]
+    ) -> list[models.CategoryItemTimetable | None]:
+        """Get cached timetables for item_identities in a single round trip.
+
+        Parameters
+        ----------
+        item_identities : list[UUID]
+            The identities of the items to get timetables for.
+
+        Returns
+        -------
+        list[models.CategoryItemTimetable | None]
+            The cached timetables, in the same order as `item_identities`
+            (`None` where the timetable was not cached or is outdated).
+        """
+        return await self.cache.get_category_item_timetables(item_identities)

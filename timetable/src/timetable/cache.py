@@ -4,16 +4,21 @@ lazy from uuid import UUID
 
 import msgspec
 from glide import (
+    Batch,
     ExpirySet,
     ExpiryType,
     GlideClient,
     GlideClientConfiguration,
     NodeAddress,
+    TEncodable,
 )
 
 from timetable import models
 
 T = typing.TypeVar("T", bound=msgspec.Struct)
+
+TIMETABLE_EXPIRY = dt.timedelta(hours=12)
+"""How long cached timetables live."""
 
 
 class ValkeyCache:
@@ -111,10 +116,48 @@ class ValkeyCache:
         await self._set(
             f"timetable:{timetable.identity}",
             timetable,
-            expires_in=dt.timedelta(hours=12),
+            expires_in=TIMETABLE_EXPIRY,
         )
+
+    async def set_category_item_timetables(
+        self, timetables: list[models.CategoryItemTimetable]
+    ) -> None:
+        """Cache multiple timetables in a single round trip."""
+        if not timetables:
+            return
+
+        expiry = ExpirySet(ExpiryType.SEC, TIMETABLE_EXPIRY)
+        batch = Batch(is_atomic=False)
+        for timetable in timetables:
+            batch.set(
+                f"timetable:{timetable.identity}",
+                msgspec.msgpack.encode(timetable),
+                expiry=expiry,
+            )
+
+        await self.client.exec(batch, raise_on_error=False)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
     async def get_category_item_timetable(
         self, item_id: UUID
     ) -> models.CategoryItemTimetable | None:
         return await self._get(f"timetable:{item_id}", models.CategoryItemTimetable)
+
+    async def get_category_item_timetables(
+        self, item_identities: list[UUID]
+    ) -> list[models.CategoryItemTimetable | None]:
+        """Fetch multiple cached timetables in a single round trip.
+
+        Returns a list of decoded timetables (or `None`s) in the same
+        order as `item_identities`.
+        """
+        if not item_identities:
+            return []
+
+        keys: list[TEncodable] = [f"timetable:{item_id}" for item_id in item_identities]
+        values = await self.client.mget(keys)
+        return [
+            None
+            if data is None
+            else msgspec.msgpack.decode(data, type=models.CategoryItemTimetable)
+            for data in values
+        ]

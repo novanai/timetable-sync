@@ -10,7 +10,7 @@ from uuid import UUID
 
 import msgspec
 
-from timetable import types, utils
+from timetable import utils
 
 logger = logging.getLogger(__name__)
 
@@ -379,8 +379,8 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     ### Example
     Blott S
     """
-    weeks: list[int] | None
-    """List of week numbers this event takes place on."""
+    weeks: tuple[int, ...] | None
+    """Week numbers this event takes place on."""
     group_name: str | None
     """The group name, if parsed from either the event name or description."""
     extras: ExtraEventData
@@ -398,7 +398,7 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
         module_name: str | None = None
         staff_member: str | None = None
-        weeks: list[int] | None = None
+        weeks: tuple[int, ...] | None = None
 
         for item in payload["ExtraProperties"]:
             rank = item["Rank"]
@@ -412,9 +412,11 @@ class Event(FromPayloadsMixin, msgspec.Struct):
         group_name: str | None = None
         for grp in ("group", "grp"):
             for value in (payload["Name"], payload["Description"]):
-                value: str = value.lower().replace(" ", "")  # noqa: PLW2901
-                if grp in value and (index := value.index(grp) + len(grp)) < len(value):
-                    group_name = value[index].upper()
+                normalised = value.lower().replace(" ", "")
+                if grp in normalised and (
+                    index := normalised.index(grp) + len(grp)
+                ) < len(normalised):
+                    group_name = normalised[index].upper()
                     break
 
         extras = ExtraEventData.from_event(
@@ -578,10 +580,10 @@ class ExtraEventData(msgspec.Struct):
     description: str
     """Description of this event."""
 
-    # TODO: split into sub-methods
     @classmethod
     def from_event(
         cls,
+        *,
         name: str,
         event_type: str,
         description: str | None,
@@ -590,97 +592,116 @@ class ExtraEventData(msgspec.Struct):
         locations: list[Location],
     ) -> t.Self:
         event_name_data = EventNameData.from_str(name)
+        activity = _get_activity(description, event_name_data)
 
-        # SUMMARY
-
-        name = re.sub(SEMESTER_CODE, "", n) if (n := module_name) else name
-
-        if description and description.lower().strip() == "lab":
-            activity = "Lab"
-        elif event_name_data:
-            activity = event_name_data[0].activity_type.display
-        else:
-            activity = None
-
-        if activity and group_name:
-            summary_long = f"({activity}, Group {group_name})"
-        elif activity:
-            summary_long = f"({activity})"
-        elif group_name:
-            summary_long = f"(Group {group_name})"
-        else:
-            summary_long = None
-
-        summary_long = utils.title_case(
-            (name + (f" {summary_long}" if summary_long else "")).strip()
+        summary, summary_long = _build_summary(name, module_name, activity, group_name)
+        location, location_long = _build_locations(locations, event_type)
+        description = _build_description(
+            event_name_data, event_type, description, activity
         )
-        summary_short = utils.title_case(name)
-        if group_name:
-            summary_short = f"{summary_short} (Group {group_name})".strip()
-
-        # LOCATIONS
-
-        if locations:
-            # dict[(campus, building)] = [locations]  # noqa: ERA001
-            locations_: dict[tuple[str, str] | None, list[Location]] = (
-                collections.defaultdict(list)
-            )
-
-            for loc in locations:
-                if loc.original is not None:
-                    locations_[None].append(loc)
-                else:
-                    locations_[(loc.campus, loc.building)].append(loc)
-
-            locations_long: list[str] = []
-            locations_short: list[str] = []
-            for main, locs in locations_.items():
-                if main is None:
-                    locs_ = [loc.original for loc in locs]
-                    assert types.is_str_list(locs_)
-                    loc_string = ", ".join(locs_)
-                    locations_long.append(loc_string)
-                    locations_short.append(loc_string)
-                    continue
-
-                campus, building = main
-                building = BUILDINGS[campus].get(building, "[unknown]")
-                campus = CAMPUSES[campus]
-                locs = sorted(locs, key=lambda r: r.room)  # noqa: PLW2901
-                locs = sorted(locs, key=lambda r: FLOOR_ORDER.index(r.floor))  # noqa: PLW2901
-                locations_long.append(
-                    f"{', '.join((f'{loc.building}{loc.floor}{loc.room}' for loc in locs))} ({building}, {campus})"
-                )
-                locations_short.append(
-                    f"{', '.join((f'{loc.building}{loc.floor}{loc.room}' for loc in locs))}"
-                )
-
-            location_long = ", ".join(locations_long)
-            location_short = ", ".join(locations_short)
-        else:
-            location_long = event_type
-            location_short = event_type
-
-        # DESCRIPTION
-
-        event_type = (
-            data[0].delivery_type.display
-            if (data := event_name_data) and data[0].delivery_type is not None
-            else event_type
-        )
-        if event_type.lower().strip() == "booking":
-            description = f"{description}, {event_type}" if description else event_type
-        else:
-            description = f"{activity}, {event_type}" if activity else event_type
 
         return cls(
             event_name_data=event_name_data,
-            summary=summary_short,
+            summary=summary,
             summary_long=summary_long,
-            location=location_short,
+            location=location,
             location_long=location_long,
             description=description,
         )
+
+
+def _get_activity(
+    description: str | None, event_name_data: list[EventNameData]
+) -> str | None:
+    """Get the display name of this event's activity type."""
+    if description and description.lower().strip() == "lab":
+        return "Lab"
+
+    if event_name_data:
+        return event_name_data[0].activity_type.display
+
+    return None
+
+
+def _build_summary(
+    name: str,
+    module_name: str | None,
+    activity: str | None,
+    group_name: str | None,
+) -> tuple[str, str]:
+    """Build the short and long summaries for an event."""
+    if module_name:
+        name = re.sub(SEMESTER_CODE, "", module_name)
+
+    details: list[str] = []
+    if activity and group_name:
+        details.append(f"({activity}, Group {group_name})")
+    elif activity:
+        details.append(f"({activity})")
+    elif group_name:
+        details.append(f"(Group {group_name})")
+
+    summary_long = utils.title_case(
+        (name + (f" {details[0]}" if details else "")).strip()
+    )
+    summary_short = utils.title_case(name)
+    if group_name:
+        summary_short = f"{summary_short} (Group {group_name})".strip()
+
+    return summary_short, summary_long
+
+
+def _build_locations(locations: list[Location], event_type: str) -> tuple[str, str]:
+    """Build the short and long location strings for an event."""
+    if not locations:
+        return event_type, event_type
+
+    # dict[(campus, building) | None, list[Location]]  # noqa: ERA001
+    grouped: dict[tuple[str, str] | None, list[Location]] = collections.defaultdict(
+        list
+    )
+    for loc in locations:
+        key = None if loc.original is not None else (loc.campus, loc.building)
+        grouped[key].append(loc)
+
+    locations_long: list[str] = []
+    locations_short: list[str] = []
+    for key, locs in grouped.items():
+        if key is None:
+            unparsed = [loc.original for loc in locs]
+            assert utils.is_str_list(unparsed)
+            location_string = ", ".join(unparsed)
+            locations_long.append(location_string)
+            locations_short.append(location_string)
+            continue
+
+        campus, building = key
+        building_name = BUILDINGS[campus].get(building, "[unknown]")
+        campus_name = CAMPUSES[campus]
+        sorted_locs = sorted(
+            locs, key=lambda loc: (FLOOR_ORDER.index(loc.floor), loc.room)
+        )
+        codes = ", ".join(f"{loc.building}{loc.floor}{loc.room}" for loc in sorted_locs)
+        locations_long.append(f"{codes} ({building_name}, {campus_name})")
+        locations_short.append(codes)
+
+    return ", ".join(locations_short), ", ".join(locations_long)
+
+
+def _build_description(
+    event_name_data: list[EventNameData],
+    event_type: str,
+    description: str | None,
+    activity: str | None,
+) -> str:
+    """Build the description string for an event."""
+    if event_name_data and event_name_data[0].delivery_type is not None:
+        event_type = event_name_data[0].delivery_type.display
+
+    if event_type.lower().strip() == "booking":
+        return f"{description}, {event_type}" if description else event_type
+
+    return f"{activity}, {event_type}" if activity else event_type
 
 
 class Location(msgspec.Struct):
@@ -710,8 +731,8 @@ class Location(msgspec.Struct):
     def from_str(cls, location: str) -> list[Location]:
         locations: list[str] = []
 
-        for loc in location.split(","):
-            loc = loc.strip()  # noqa: PLW2901
+        for raw in location.split(","):
+            loc = raw.strip()
             if "&" in loc:
                 campus, rooms = loc.split(".")
                 rooms = [r.strip() for r in rooms.split("&")]
