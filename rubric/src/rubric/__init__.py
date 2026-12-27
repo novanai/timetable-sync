@@ -37,6 +37,8 @@ from .utils import (
     url_query_param,
 )
 
+__version__ = "0.1.0"
+
 __all__ = [
     "Application",
     "BasicEvent",
