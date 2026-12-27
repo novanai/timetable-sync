@@ -16,7 +16,11 @@ from timetable import models, utils
 from timetable.api import API as TimetableAPI  # noqa: N811
 
 from src import metrics
-from src.dependencies import get_rubric_api, get_timetable_api
+from src.dependencies import (
+    RUBRIC_UNIVERSITY_ID,
+    get_rubric_api,
+    get_timetable_api,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +278,12 @@ async def search_rubric_societies(
 ) -> Response:
     start = time.perf_counter()
 
-    results = await rubric_api.search_societies(query=query, limit=limit, offset=offset)
+    results = await rubric_api.search_societies(
+        query=query,
+        limit=limit,
+        offset=offset,
+        university_id=RUBRIC_UNIVERSITY_ID,
+    )
 
     data = msgspec.json.encode(results)
 
