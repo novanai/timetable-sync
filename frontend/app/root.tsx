@@ -34,6 +34,28 @@ const pages = [
   { name: "API Documentation", path: "/api/docs", external: true },
 ]
 
+function PageLink({ page }: { page: (typeof pages)[number] }) {
+  return page.external ? (
+    <a
+      href={page.path}
+      className="hover:text-primary"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {page.name}
+    </a>
+  ) : (
+    <NavLink
+      to={page.path}
+      className={({ isActive }) =>
+        isActive ? "text-primary font-bold" : "hover:text-primary"
+      }
+    >
+      {page.name}
+    </NavLink>
+  );
+}
+
 const themes = [
   {
     group: "Light",
@@ -95,25 +117,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 >
                   {pages.map((page) => (
                     <li key={page.path}>
-                      {page.external ? (
-                        <a
-                          href={page.path}
-                          className="hover:text-primary"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          {page.name}
-                        </a>
-                      ) : (
-                        <NavLink
-                          to={page.path}
-                          className={({ isActive }) =>
-                            isActive ? "text-primary font-bold" : "hover:text-primary"
-                          }
-                        >
-                          {page.name}
-                        </NavLink>
-                      )}
+                      <PageLink page={page} />
                     </li>
                   ))}
                 </ul>
@@ -124,25 +128,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <ul className="menu menu-horizontal">
                 {pages.map((page) => (
                   <li key={page.path}>
-                    {page.external ? (
-                      <a
-                        href={page.path}
-                        className="hover:text-primary"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {page.name}
-                      </a>
-                    ) : (
-                      <NavLink
-                        to={page.path}
-                        className={({ isActive }) =>
-                          isActive ? "text-primary font-bold" : "hover:text-primary"
-                        }
-                      >
-                        {page.name}
-                      </NavLink>
-                    )}
+                    <PageLink page={page} />
                   </li>
                 ))}
               </ul>
