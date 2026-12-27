@@ -83,13 +83,52 @@ const noOptionsMessage = (categoryType: string) => ({ inputValue }: { inputValue
     return `No ${categoryType} matching '${inputValue}'`;
 };
 
+const createRubricLoadOptions = () => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    return (inputValue: string, callback: (options: Option[]) => void) => {
+        if (!inputValue) {
+            callback([]);
+            return;
+        }
+
+        if (timeoutId) {
+            clearTimeout(timeoutId);
+        }
+
+        timeoutId = setTimeout(async () => {
+            try {
+                const res = await fetch(
+                    `/api/v3/rubric/search/societies?query=${encodeURIComponent(inputValue)}`
+                );
+                const data = await res.json();
+
+                callback(
+                    (data.societies ?? []).map((society: any) => ({
+                        label: society.name,
+                        value: String(society.id),
+                    }))
+                );
+            } catch (e) {
+                callback([]);
+            }
+        }, 300);
+    };
+};
+
 export default function Timetable() {
     const [courseOptions, setCourseOptions] = useState<readonly Option[]>([]);
     const [moduleOptions, setModuleOptions] = useState<readonly Option[]>([]);
     const [locationOptions, setLocationOptions] = useState<readonly Option[]>([]);
+    const [societyOptions, setSocietyOptions] = useState<readonly Option[]>([]);
 
     const [timetableURL, setTimetableURL] = useState<string>("");
+    const [societyURL, setSocietyURL] = useState<string>("");
+
     const [timetableCopied, setTimetableCopied] = useState<boolean>(false);
+    const [societyCopied, setSocietyCopied] = useState<boolean>(false);
+
+    const rubricLoadOptions = useMemo(() => createRubricLoadOptions(), []);
 
     const timetable_selects: Array<SelectConfig> = [
         { id: "course", value: courseOptions, setValue: setCourseOptions },
@@ -106,8 +145,20 @@ export default function Timetable() {
             })
         })
 
+
         setTimetableURL(`${window.location.protocol}//${window.location.hostname}/api/v3/timetable/events?${params.toString()}`)
     }, [courseOptions, moduleOptions, locationOptions]);
+
+    useEffect(() => {
+        const params = new URLSearchParams();
+
+        societyOptions.map(({ value }) => {
+            params.append("society", value);
+        })
+
+
+        setSocietyURL(`${window.location.protocol}//${window.location.hostname}/api/v3/rubric/events?${params.toString()}`)
+    }, [societyOptions]);
 
     const handleCopy = async (elementId: string, setValue: React.Dispatch<React.SetStateAction<boolean>>) => {
         const el = document.getElementById(elementId);
@@ -169,9 +220,43 @@ export default function Timetable() {
                 onClick={() => handleCopy("timetable-url", setTimetableCopied)}
             >
                 <span className="inline-flex items-center gap-1"><FaClipboard size={16} /> {timetableCopied ? "Copied!" : "Copy URL"}</span>
+                
             </button>
             <div id="timetable-url" className="mb-8">
                 {timetableURL}
+            </div>
+
+            <h1 className="text-2xl font-bold mb-2">Clubs & Societies</h1>
+            <div className="mb-4">
+                <AsyncSelect
+                    isMulti
+                    name="select-society"
+                    cacheOptions
+                    loadOptions={rubricLoadOptions}
+                    value={societyOptions}
+                    onChange={setSocietyOptions}
+                    placeholder="Choose a society..."
+                    noOptionsMessage={noOptionsMessage("society")}
+                    styles={{
+                        menuPortal: (base) => ({ ...base, zIndex: 9999 }),
+                    }}
+                    theme={(theme) => ({
+                        ...theme,
+                        colors: {
+                            ...theme.colors,
+                            ...select_colours,
+                        },
+                    })}
+                />
+            </div>
+            <button
+                className={`btn btn-sm mb-2 ${societyCopied ? "btn-success" : "btn-primary"}`}
+                onClick={() => handleCopy("society-url", setSocietyCopied)}
+            >
+                <span className="inline-flex items-center gap-1"><FaClipboard size={16} /> {societyCopied ? "Copied!" : "Copy URL"}</span>
+            </button>
+            <div id="society-url" className="mb-8">
+                {societyURL}
             </div>
         </div>
     );
