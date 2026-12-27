@@ -1,7 +1,7 @@
 import type { Route } from "./+types/home";
 import { Link } from "react-router";
 
-export function meta({ }: Route.MetaArgs) {
+export function meta(_args: Route.MetaArgs) {
   return [
     { title: "TimetableSync" },
     { name: "description", content: "A better way to view your timetable, with the ability to integrate with 3rd party services." },
