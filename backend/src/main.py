@@ -10,6 +10,7 @@ import glide
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from rubric import RubricAPI
+from rubric.cache import ValkeyCache as RubricValkeyCache
 from timetable.api import API as TimetableAPI  # noqa: N811
 from timetable.cache import ValkeyCache
 from timetable.models import BasicCategoryItem, CategoryType
@@ -90,7 +91,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         os.environ["VALKEY_HOST"], int(os.environ["VALKEY_PORT"])
     )
     timetable_api = TimetableAPI(valkey_cache)
-    rubric_api = RubricAPI(aiohttp.ClientSession(), UNIVERSITY_DOMAIN)
+    rubric_api = RubricAPI(
+        aiohttp.ClientSession(),
+        UNIVERSITY_DOMAIN,
+        cache=RubricValkeyCache(valkey_cache.client),
+    )
 
     await populate_cache(timetable_api)
 

@@ -1356,10 +1356,16 @@ version = "0.1.0"
 source = { editable = "../rubric" }
 dependencies = [
     { name = "aiohttp" },
+    { name = "msgspec" },
+    { name = "valkey-glide" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "aiohttp", specifier = ">=3.14.5" }]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
+    { name = "msgspec", specifier = ">=0.23.0" },
+    { name = "valkey-glide", specifier = ">=2.7.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
