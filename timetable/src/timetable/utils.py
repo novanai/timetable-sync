@@ -221,45 +221,79 @@ def title_case(text: str) -> str:
     return do_title_case(text)
 
 
-def to_ics_file(events: list[models.Event]) -> bytes:
-    def format_datetime(dt: dt.datetime) -> str:
-        """Format datetime for ics format. This assumes the datetime is in UTC."""
-        return dt.strftime("%Y%m%dT%H%M%SZ")
+ICS_TEXT_CACHE_SIZE = 16384
+"""Maximum number of distinct ics content values memoised by ``_format_ics_text``."""
 
-    def format_text(text: str) -> str:
-        """Format text for ics format."""
-        return (
-            text.replace(r"\N", "\n")
-            .replace("\\", "\\\\")
-            .replace(";", r"\;")
-            .replace(",", r"\,")
-            .replace("\r\n", r"\n")
-            .replace("\n", r"\n")
-        )
 
-    parts: list[str] = [
-        "BEGIN:VCALENDAR\n",
-        "VERSION:2.0\n",
-        "METHOD:PUBLISH\n",
-        f"PRODID:-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN\n",
-        f"DTSTAMP:{format_datetime(dt.datetime.now(dt.timezone.utc))}\n",
-    ]
-
-    parts.extend(
-        "BEGIN:VEVENT\n"
-        f"UID:{item.identity}\n"
-        f"DTSTAMP:{format_datetime(item.last_modified)}\n"
-        f"LAST-MODIFIED:{format_datetime(item.last_modified)}\n"
-        f"DTSTART:{format_datetime(item.start)}\n"
-        f"DTEND:{format_datetime(item.end)}\n"
-        f"SUMMARY:{format_text(item.extras.summary_long)}\n"
-        f"DESCRIPTION:{format_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}\n"
-        f"LOCATION:{format_text(item.extras.location_long)}\n"
-        "CLASS:PUBLIC\n"
-        "END:VEVENT\n"
-        for item in events
+@functools.lru_cache(maxsize=ICS_TEXT_CACHE_SIZE)
+def _format_ics_text(text: str) -> str:
+    """Format text for ics format."""
+    return (
+        text.replace(r"\N", "\n")
+        .replace("\\", "\\\\")
+        .replace(";", r"\;")
+        .replace(",", r"\,")
+        .replace("\r\n", r"\n")
+        .replace("\n", r"\n")
     )
 
-    parts.append("END:VCALENDAR\n")
 
-    return "".join(parts).encode("utf-8")
+def _format_ics_datetime(value: dt.datetime) -> str:
+    """Format a datetime for ics format. This assumes the datetime is in UTC."""
+    return (
+        f"{value.year:04d}{value.month:02d}{value.day:02d}"
+        f"T{value.hour:02d}{value.minute:02d}{value.second:02d}Z"
+    )
+
+
+def _fold_ics_line(line: str) -> str:
+    """Fold a content line to RFC 5545 section 3.1 (75 octets, CRLF + space)."""
+    if len(line) <= 75 and line.isascii():
+        return line
+    encoded = line.encode("utf-8")
+    if len(encoded) <= 75:
+        return line
+    pieces: list[str] = []
+    start = 0
+    while start < len(encoded):
+        end = min(start + (75 if not pieces else 74), len(encoded))
+        while end < len(encoded) and (encoded[end] & 0xC0) == 0x80:
+            end -= 1
+        pieces.append(encoded[start:end].decode("utf-8"))
+        start = end
+    return "\r\n ".join(pieces)
+
+
+def to_ics_file(events: list[models.Event]) -> bytes:
+    parts: list[str] = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "METHOD:PUBLISH",
+        f"PRODID:-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN",
+        f"DTSTAMP:{_format_ics_datetime(dt.datetime.now(dt.timezone.utc))}",
+    ]
+
+    append = parts.append
+    for item in events:
+        last_modified = _format_ics_datetime(item.last_modified)
+        append("BEGIN:VEVENT")
+        append(f"UID:{item.identity}")
+        append(f"DTSTAMP:{last_modified}")
+        append(f"LAST-MODIFIED:{last_modified}")
+        append(f"DTSTART:{_format_ics_datetime(item.start)}")
+        append(f"DTEND:{_format_ics_datetime(item.end)}")
+        append(_fold_ics_line(f"SUMMARY:{_format_ics_text(item.extras.summary_long)}"))
+        append(
+            _fold_ics_line(
+                f"DESCRIPTION:{_format_ics_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}"
+            )
+        )
+        append(
+            _fold_ics_line(f"LOCATION:{_format_ics_text(item.extras.location_long)}")
+        )
+        append("CLASS:PUBLIC")
+        append("END:VEVENT")
+
+    append("END:VCALENDAR")
+
+    return ("\r\n".join(parts) + "\r\n").encode("utf-8")
