@@ -3,6 +3,7 @@ from __future__ import annotations
 import collections
 import datetime as dt
 import enum
+import functools
 import logging
 import re
 import typing as t
@@ -17,17 +18,25 @@ logger = logging.getLogger(__name__)
 T = t.TypeVar("T", bound="PayloadModel")
 CategoryItemT = t.TypeVar("CategoryItemT", bound="BasicCategoryItem")
 
+_SEMESTER = "1,2|2,3|3,1|1|2|3|TM|AY"
+
+EVENT_NAME_CACHE_SIZE = 16384
+"""Maximum number of distinct event names memoised by ``_parse_event_name``."""
+
 LOCATION_REGEX = re.compile(
     r"^((?P<campus>[A-Z]{3})\.)?(?P<building>VB|[A-Z][AC-FH-Z]?)(?P<floor>[BG1-9])(?P<room>[0-9\-A-Za-z ()]+)$"
 )
 
 EVENT_NAME_REGEX = re.compile(
-    r"(?P<modules_semester>[A-Z]{2,3}\d{4}(?:\/(?:[A-Z]{2,3}\d{4}|\d{2,4}))*(?:\[(?:1|1,2|2|2,3|3|3,1|TM|AY)\][A-Z]{2,3}\d{4})*\[(?:1|1,2|2|2,3|3|3,1|TM|AY)\])"
-    r"(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{1,2})[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
+    r"(?P<modules_semester>[A-Z]{2,3}\d{4}(?:\/(?:[A-Z]{2,3}\d{4}|\d{2,4}))*(?:\[(?:"
+    + _SEMESTER
+    + r")\][A-Z]{2,3}\d{4})*\[(?:"
+    + _SEMESTER
+    + r")\])(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{1,2})[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
 )
 
 MODULES_SEMESTER_VERSION_1 = re.compile(
-    r"^(?P<modules>(?:[A-Z]{2,3}\d{4}\/?)+)\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]$"
+    r"^(?P<modules>(?:[A-Z]{2,3}\d{4}\/?)+)\[(?P<semester>" + _SEMESTER + r")\]$"
 )
 """
 matches:
@@ -38,7 +47,7 @@ matches:
 # NOTE: this will do a partial match on version 1, so you MUST match
 # with version 1 first and only use version 2 if there were no matches
 MODULES_SEMESTER_VERSION_2 = re.compile(
-    r"(?P<module>[A-Z]{2,3}\d{4})\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]"
+    r"(?P<module>[A-Z]{2,3}\d{4})\[(?P<semester>" + _SEMESTER + r")\]"
 )
 """
 matches:
@@ -47,7 +56,9 @@ matches:
 """
 
 MODULES_SEMESTER_VERSION_3 = re.compile(
-    r"^(?P<name>[A-Z]{3})(?P<codes>\d{4}\/(?:\d{4}|\d{2}))\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]$"
+    r"^(?P<name>[A-Z]{3})(?P<codes>\d{4}\/(?:\d{4}|\d{2}))\[(?P<semester>"
+    + _SEMESTER
+    + r")\]$"
 )
 """
 matches:
@@ -55,7 +66,7 @@ matches:
 - SPA1035/30[1]OC/L1/01
 """
 
-SEMESTER_CODE = re.compile(r"\[(1|1,2|2|2,3|3|3,1|TM|AY)\]")
+SEMESTER_CODE = re.compile(r"\[(?:" + _SEMESTER + r")\]")
 
 EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
     " ": "",
@@ -465,101 +476,118 @@ class EventNameData(msgspec.Struct):
 
     @classmethod
     def from_str(cls, data: str) -> list[EventNameData]:
-        # Some error correction
-        data = data.upper()
-        for original, substitution in EVENT_NAME_SUBSTITUTIONS.items():
-            data = data.replace(original, substitution)
+        """Parse a raw event name into its event name data.
 
-        matches: list[EventNameData] = []
+        The parse itself is memoised (see :func:`_parse_event_name`); a
+        copy of the cached list is returned so callers can't mutate it.
+        """
+        event_name_data = _parse_event_name(data)
+        if not event_name_data:
+            logger.warning(f"Failed to parse: {_normalise_event_name(data)}")
+        return list(event_name_data)
 
-        def get_modules(module_str: str) -> list[str]:
-            return [module for module in module_str.split("/") if module.strip()]
 
-        def get_module_codes(name: str, codes: list[str]) -> list[str]:
-            base_code = codes[0][:2]
-            modules: list[str] = []
+def _normalise_event_name(data: str) -> str:
+    """Apply the error-correction substitutions to a raw event name."""
+    data = data.upper()
+    for original, substitution in EVENT_NAME_SUBSTITUTIONS.items():
+        data = data.replace(original, substitution)
+    return data
 
-            for code in codes:
-                if len(code) == 2:
-                    modules.append(f"{name}{base_code}{code}")
-                else:
-                    assert len(code) == 4
-                    modules.append(f"{name}{code}")
 
-            return modules
+@functools.lru_cache(maxsize=EVENT_NAME_CACHE_SIZE)
+def _parse_event_name(data: str) -> list[EventNameData]:
+    """Parse a raw event name into its event name data. Memoised.
 
-        def get_semester(semester_str: str) -> Semester:
-            return Semester(semester_str)
+    Event names repeat heavily across events (the same module name appears
+    on dozens of events), so caching the parse collapses most calls to a
+    dict lookup.
+    """
+    data = _normalise_event_name(data)
 
-        def get_delivery_type(deliver_str: str | None) -> DeliveryType | None:
-            if not deliver_str:
-                return None
+    matches: list[EventNameData] = []
 
-            if deliver_str == "0C":
-                deliver_str = "OC"
-            elif deliver_str in {"AS", "ASY"}:
-                deliver_str = "AY"
+    def get_modules(module_str: str) -> list[str]:
+        return [module for module in module_str.split("/") if module.strip()]
 
-            return DeliveryType(deliver_str)
+    def get_module_codes(name: str, codes: list[str]) -> list[str]:
+        base_code = codes[0][:2]
+        modules: list[str] = []
 
-        def get_activity_type(activity_str: str) -> ActivityType:
-            return ActivityType(activity_str)
+        for code in codes:
+            if len(code) == 2:
+                modules.append(f"{name}{base_code}{code}")
+            else:
+                assert len(code) == 4
+                modules.append(f"{name}{code}")
 
-        def get_group_number(group_str: str | None) -> int | None:
-            return int(group_str) if group_str else None
+        return modules
 
-        for match in EVENT_NAME_REGEX.finditer(data):
-            modules_semester = match.group("modules_semester")
-            delivery_type = get_delivery_type(match.group("delivery_type"))
-            activity_type = get_activity_type(match.group("activity_type"))
-            group_number = get_group_number(match.group("group_number"))
+    def get_semester(semester_str: str) -> Semester:
+        return Semester(semester_str)
 
-            modules: list[str] | None = None
-            semester: Semester | None = None
+    def get_delivery_type(deliver_str: str | None) -> DeliveryType | None:
+        if not deliver_str:
+            return None
 
-            if ms_match := MODULES_SEMESTER_VERSION_1.match(modules_semester):
-                modules = get_modules(ms_match.group("modules"))
-                semester = get_semester(ms_match.group("semester"))
+        if deliver_str == "0C":
+            deliver_str = "OC"
+        elif deliver_str in {"AS", "ASY"}:
+            deliver_str = "AY"
 
-            elif not ms_match and (
-                ms_match := list(MODULES_SEMESTER_VERSION_2.finditer(modules_semester))
-            ):
-                modules = []
-                semesters: list[str] = []
-                for ms in ms_match:
-                    modules.append(ms.group("module"))
-                    semesters.append(ms.group("semester"))
+        return DeliveryType(deliver_str)
 
-                assert (
-                    len(set(semesters)) <= 1
-                )  # semesters should contain a single unique value
-                semester = get_semester(semesters[0])
+    def get_activity_type(activity_str: str) -> ActivityType:
+        return ActivityType(activity_str)
 
-            elif not ms_match and (
-                ms_match := MODULES_SEMESTER_VERSION_3.match(modules_semester)
-            ):
-                modules = get_module_codes(
-                    ms_match.group("name"),
-                    ms_match.group("codes").split("/"),
-                )
-                semester = get_semester(ms_match.group("semester"))
+    def get_group_number(group_str: str | None) -> int | None:
+        return int(group_str) if group_str else None
 
-            assert modules is not None and semester is not None
+    for match in EVENT_NAME_REGEX.finditer(data):
+        modules_semester = match.group("modules_semester")
+        delivery_type = get_delivery_type(match.group("delivery_type"))
+        activity_type = get_activity_type(match.group("activity_type"))
+        group_number = get_group_number(match.group("group_number"))
 
-            matches.append(
-                cls(
-                    module_codes=modules,
-                    semester=semester,
-                    delivery_type=delivery_type,
-                    activity_type=activity_type,
-                    group_number=group_number,
-                )
+        modules: list[str] | None = None
+        semester: Semester | None = None
+
+        if ms_match := MODULES_SEMESTER_VERSION_1.match(modules_semester):
+            modules = get_modules(ms_match.group("modules"))
+            semester = get_semester(ms_match.group("semester"))
+
+        elif ms_match := list(MODULES_SEMESTER_VERSION_2.finditer(modules_semester)):
+            modules = []
+            semesters: list[str] = []
+            for ms in ms_match:
+                modules.append(ms.group("module"))
+                semesters.append(ms.group("semester"))
+
+            assert (
+                len(set(semesters)) <= 1
+            )  # semesters should contain a single unique value
+            semester = get_semester(semesters[0])
+
+        elif ms_match := MODULES_SEMESTER_VERSION_3.match(modules_semester):
+            modules = get_module_codes(
+                ms_match.group("name"),
+                ms_match.group("codes").split("/"),
             )
+            semester = get_semester(ms_match.group("semester"))
 
-        if not matches:
-            logger.warning(f"Failed to parse: {data}")
+        assert modules is not None and semester is not None
 
-        return matches
+        matches.append(
+            EventNameData(
+                module_codes=modules,
+                semester=semester,
+                delivery_type=delivery_type,
+                activity_type=activity_type,
+                group_number=group_number,
+            )
+        )
+
+    return matches
 
 
 class ExtraEventData(msgspec.Struct):
