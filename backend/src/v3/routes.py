@@ -1,3 +1,4 @@
+import asyncio
 import collections
 import datetime as dt
 import enum
@@ -47,6 +48,23 @@ class CategoryType(enum.Enum):
 
 
 timetable_router = APIRouter(prefix="/timetable")
+
+_identity_names: dict[uuid.UUID, str] = {}
+
+
+async def _identity_name(
+    timetable_api: TimetableAPI, category_type: models.CategoryType, item_id: uuid.UUID
+) -> str:
+    name = _identity_names.get(item_id)
+    if name is None:
+        item = await timetable_api.get_category_item(
+            item_id
+        ) or await timetable_api.fetch_category_item(category_type, item_id)
+        name = item.name
+        if len(_identity_names) >= 4096:
+            _identity_names.clear()
+        _identity_names[item_id] = name
+    return name
 
 
 @timetable_router.get("/category/{category_type}/items")
@@ -140,12 +158,7 @@ async def get_timetable_category_item_events(
         used_cache=None,
     ).observe(duration)
     metrics.EVENTS_CATEGORY_IDENTITY_COUNT.labels(
-        name=(
-            await timetable_api.get_category_item(item_id)
-            or await timetable_api.fetch_category_item(
-                category_type.to_model(), item_id
-            )
-        ).name,
+        name=await _identity_name(timetable_api, category_type.to_model(), item_id),
         identity=item_id,
     ).inc()
     metrics.EVENTS_COUNT.labels(category_type=category_type.to_model().name).observe(
@@ -212,10 +225,7 @@ async def get_timetable_calendar_events(
     for category_type, ids in identities.items():
         for item_id in ids:
             metrics.EVENTS_CATEGORY_IDENTITY_COUNT.labels(
-                name=(
-                    await timetable_api.get_category_item(item_id)
-                    or await timetable_api.fetch_category_item(category_type, item_id)
-                ).name,
+                name=await _identity_name(timetable_api, category_type, item_id),
                 identity=item_id,
             ).inc()
     metrics.EVENTS_COUNT.labels(
@@ -334,8 +344,11 @@ async def get_rubric_calendar_events(
 
     societies: dict[str, list[BasicEvent]] = collections.defaultdict(list)
 
-    for society_id in society:
-        landing_page = await rubric_api.get_society_landing_page(society_id)
+    landing_pages = await asyncio.gather(
+        *(rubric_api.get_society_landing_page(society_id) for society_id in society)
+    )
+
+    for landing_page in landing_pages:
         societies[landing_page.name].extend(landing_page.events)
 
     calendar = generate_rubric_ical_file(societies)
