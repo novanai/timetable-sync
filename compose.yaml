@@ -4,8 +4,10 @@ services:
     image: nginx:1.31
     restart: unless-stopped
     depends_on:
-      - backend
-      - frontend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
     ports:
       - "8080:80"
     volumes:
@@ -20,15 +22,13 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     depends_on:
-      - valkey
+      valkey:
+        condition: service_healthy
     environment:
       - VALKEY_HOST=${VALKEY_HOST}
       - VALKEY_PORT=${VALKEY_PORT}
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/api/healthcheck"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      test: ["CMD", "curl", "-f", "http://localhost:2000/api/healthcheck"]
 
   frontend:
     container_name: timetable-sync-frontend
@@ -37,14 +37,12 @@ services:
       dockerfile: ./Dockerfile
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
       - PORT=${FRONTEND_PORT}
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:${FRONTEND_PORT}/"]
 
   bot:
     container_name: timetable-sync-bot
@@ -53,8 +51,10 @@ services:
       dockerfile: ./Dockerfile
     restart: unless-stopped
     depends_on:
-      - valkey
-      - postgres
+      valkey:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
     environment:
       - BOT_TOKEN=${BOT_TOKEN}
       - VALKEY_HOST=${VALKEY_HOST}
@@ -70,11 +70,15 @@ services:
     container_name: timetable-sync-valkey
     image: valkey/valkey:9.2
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
 
   postgres:
     container_name: timetable-sync-postgres
     image: postgres:17.12
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
     volumes:
       - ./db-data:/var/lib/postgresql/data
     environment:
