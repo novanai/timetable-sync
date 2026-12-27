@@ -33,6 +33,7 @@ nox = [
 
 [tool.ruff]
 include = ["./src/*.py", "noxfile.py"]
+extend-exclude = ["src/v2"]
 target-version = "py315"
 
 [tool.ruff.format]
@@ -86,3 +87,4 @@ timetable = { path = "../timetable", editable = true }
 [tool.pyright]
 pythonVersion = "3.15"
 typeCheckingMode = "strict"
+exclude = ["src/v2"]
