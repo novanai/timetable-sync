@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 T = t.TypeVar("T", bound="PayloadModel")
 CategoryItemT = t.TypeVar("CategoryItemT", bound="BasicCategoryItem")
 
-_SEMESTER = "1,2|2,3|3,1|1|2|3|TM|AY"
+_SEMESTER = "0|1,2|2,3|3,1|1|2|3|TM|AY"
 
 EVENT_NAME_CACHE_SIZE = 16384
 """Maximum number of distinct event names memoised by ``_parse_event_name``."""
@@ -28,15 +28,15 @@ LOCATION_REGEX = re.compile(
 )
 
 EVENT_NAME_REGEX = re.compile(
-    r"(?P<modules_semester>[A-Z]{2,3}\d{4}(?:\/(?:[A-Z]{2,3}\d{4}|\d{2,4}))*(?:\[(?:"
+    r"(?P<modules_semester>[A-Z]{1,3}\d{1,6}(?:\/(?:[A-Z]{1,3}\d{1,6}|\d{1,6}))*(?:\[(?:"
     + _SEMESTER
-    + r")\][A-Z]{2,3}\d{4})*\[(?:"
+    + r")\][A-Z]{1,3}\d{1,6})*\[(?:"
     + _SEMESTER
-    + r")\])(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{1,2})[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
+    + r")\])(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{0,2})?[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
 )
 
 MODULES_SEMESTER_VERSION_1 = re.compile(
-    r"^(?P<modules>(?:[A-Z]{2,3}\d{4}\/?)+)\[(?P<semester>" + _SEMESTER + r")\]$"
+    r"^(?P<modules>(?:[A-Z]{1,3}\d{1,6}\/?)+)\[(?P<semester>" + _SEMESTER + r")\]$"
 )
 """
 matches:
@@ -47,7 +47,7 @@ matches:
 # NOTE: this will do a partial match on version 1, so you MUST match
 # with version 1 first and only use version 2 if there were no matches
 MODULES_SEMESTER_VERSION_2 = re.compile(
-    r"(?P<module>[A-Z]{2,3}\d{4})\[(?P<semester>" + _SEMESTER + r")\]"
+    r"(?P<module>[A-Z]{1,3}\d{1,6})\[(?P<semester>" + _SEMESTER + r")\]"
 )
 """
 matches:
@@ -56,7 +56,7 @@ matches:
 """
 
 MODULES_SEMESTER_VERSION_3 = re.compile(
-    r"^(?P<name>[A-Z]{3})(?P<codes>\d{4}\/(?:\d{4}|\d{2}))\[(?P<semester>"
+    r"^(?P<name>[A-Z]{1,3})(?P<codes>\d{1,6}\/(?:\d{1,6}|\d{1,2}))\[(?P<semester>"
     + _SEMESTER
     + r")\]$"
 )
@@ -67,6 +67,14 @@ matches:
 """
 
 SEMESTER_CODE = re.compile(r"\[(?:" + _SEMESTER + r")\]")
+
+MISSING_SEMESTER_CLOSING_BRACKET = re.compile(
+    r"\[(?P<semester>" + _SEMESTER + r")(?=[A-Z0-9])"
+)
+"""
+Repairs event names whose semester bracket is never closed, e.g.:
+- BAA1112[1OC/T1/01 -> BAA1112[1]OC/T1/01
+"""
 
 EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
     " ": "",
@@ -81,6 +89,7 @@ EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
     "]]": "]",
     "/]": "/",
     "[/": "/",
+    "|": "]",
 }
 
 FLOOR_ORDER: t.Final[str] = "BG123456789"
@@ -165,6 +174,8 @@ class DisplayEnum(enum.Enum):
 class Semester(DisplayEnum):
     """The semester."""
 
+    UNKNOWN = "0"
+    """Unspecified semester."""
     SEMESTER_1 = "1"
     """Semester 1."""
     SEMESTER_2 = "2"
@@ -469,8 +480,9 @@ class EventNameData(msgspec.Struct):
     """The semester this event takes place in."""
     delivery_type: DeliveryType | None
     """The delivery type of this event. May be `None`."""
-    activity_type: ActivityType
-    """The activity type of this event."""
+    activity_type: ActivityType | None
+    """The activity type of this event. May be `None`
+    (e.g. when the event name carries no activity token)."""
     group_number: int | None
     """The group this event is for. May be `None`."""
 
@@ -492,7 +504,7 @@ def _normalise_event_name(data: str) -> str:
     data = data.upper()
     for original, substitution in EVENT_NAME_SUBSTITUTIONS.items():
         data = data.replace(original, substitution)
-    return data
+    return MISSING_SEMESTER_CLOSING_BRACKET.sub(r"[\g<semester>]", data)
 
 
 @functools.lru_cache(maxsize=EVENT_NAME_CACHE_SIZE)
@@ -518,7 +530,6 @@ def _parse_event_name(data: str) -> list[EventNameData]:
             if len(code) == 2:
                 modules.append(f"{name}{base_code}{code}")
             else:
-                assert len(code) == 4
                 modules.append(f"{name}{code}")
 
         return modules
@@ -537,7 +548,9 @@ def _parse_event_name(data: str) -> list[EventNameData]:
 
         return DeliveryType(deliver_str)
 
-    def get_activity_type(activity_str: str) -> ActivityType:
+    def get_activity_type(activity_str: str | None) -> ActivityType | None:
+        if not activity_str:
+            return None
         return ActivityType(activity_str)
 
     def get_group_number(group_str: str | None) -> int | None:
@@ -645,8 +658,11 @@ def _get_activity(
     if description and description.lower().strip() == "lab":
         return "Lab"
 
-    if event_name_data:
-        return event_name_data[0].activity_type.display
+    if (
+        event_name_data
+        and (activity_type := event_name_data[0].activity_type) is not None
+    ):
+        return activity_type.display
 
     return None
 
