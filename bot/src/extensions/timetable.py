@@ -1,4 +1,5 @@
 import datetime as dt
+import zoneinfo
 
 import arc
 import hikari
@@ -258,6 +259,169 @@ def format_events(
     embed.set_footer(f"{len(events)} event{'' if len(events) == 1 else 's'}")
 
     return embed
+
+
+def resolve_building(query: str) -> list[tuple[str, str]]:
+    """Resolve a user-supplied building query into (campus, building code) pairs."""
+    query = query.strip().upper()
+    if "." in query:
+        campus_query, _, building_query = query.partition(".")
+        campuses = (
+            [campus_query]
+            if campus_query in models.BUILDINGS
+            else list(models.BUILDINGS)
+        )
+    else:
+        building_query = query
+        campuses = list(models.BUILDINGS)
+
+    return [
+        (campus, code)
+        for campus in campuses
+        for code, name in models.BUILDINGS[campus].items()
+        if code == building_query
+        or name.upper() == query
+        or (len(query) > 1 and name.upper().startswith(query))
+    ]
+
+
+def resolve_day(date: str | None) -> dt.date | None:
+    """Resolve a user-supplied date query into a date; None if invalid."""
+    if not date:
+        return dt.datetime.now(dt.UTC).date()
+
+    try:
+        return dt.datetime.fromisoformat(date).date()
+    except ValueError:
+        pass
+
+    parsed = str_to_datetime(date)
+    return parsed[1].date() if parsed else None
+
+
+def room_status(
+    gaps: list[utils_.TimeGap], window_start: dt.datetime, window_end: dt.datetime
+) -> str:
+    if not gaps:
+        return "Busy all day"
+    if len(gaps) == 1 and gaps[0].start == window_start and gaps[0].end == window_end:
+        return "Free all day"
+    return "Free " + ", ".join(
+        f"<t:{int(gap.start.timestamp())}:t>-<t:{int(gap.end.timestamp())}:t>"
+        for gap in gaps
+    )
+
+
+@plugin.include
+@arc.slash_command("freerooms", "Find which rooms in a building are free.")
+async def freerooms_cmd(
+    ctx: arc.GatewayContext,
+    building: arc.Option[
+        str,
+        arc.StrParams("The building to search, e.g. C or GLA.C."),
+    ],
+    date: arc.Option[
+        str | None,
+        arc.StrParams("The date to search.", autocomplete_with=datetime_autocomplete),
+    ] = None,
+    api: api_.API = arc.inject(),
+) -> None:
+    matches = resolve_building(building)
+    if not matches:
+        await ctx.respond(
+            "Unknown building. Try a code like `C` or `GLA.C`, or a name like `Henry Grattan`.",
+            flags=hikari.MessageFlag.EPHEMERAL,
+        )
+        return
+
+    day = resolve_day(date)
+    if day is None:
+        await ctx.respond("Invalid date.", flags=hikari.MessageFlag.EPHEMERAL)
+        return
+
+    dublin = zoneinfo.ZoneInfo("Europe/Dublin")
+    window_start = dt.datetime(day.year, day.month, day.day, 8, tzinfo=dublin)
+    window_end = dt.datetime(day.year, day.month, day.day, 18, tzinfo=dublin)
+
+    category = await api.get_category(
+        models.CategoryType.LOCATIONS, items_type=models.BasicCategoryItem
+    )
+    if category is None:
+        await ctx.respond(
+            "Locations are still warming; try again shortly.",
+            flags=hikari.MessageFlag.EPHEMERAL,
+        )
+        return
+
+    wanted = set(matches)
+    items = [
+        item
+        for item in category.items
+        if any(
+            (loc.campus, loc.building) in wanted
+            for loc in models.Location.from_str(item.name)
+        )
+    ]
+    if not items:
+        await ctx.respond(
+            "No rooms found for that building.", flags=hikari.MessageFlag.EPHEMERAL
+        )
+        return
+
+    day_start = dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC)
+    timetables = await api.fetch_category_items_timetables(
+        models.CategoryType.LOCATIONS,
+        [item.identity for item in items],
+        start=day_start,
+        end=day_start + dt.timedelta(days=1),
+    )
+    # The API omits entries for rooms with no events, so map by identity.
+    timetables_by_identity = {timetable.identity: timetable for timetable in timetables}
+
+    def floor_rank(floor: str) -> tuple[int, str]:
+        if floor == "B":
+            return (0, floor)
+        if floor == "G":
+            return (1, floor)
+        if floor.isdigit():
+            return (2, floor.zfill(4))
+        return (3, floor)
+
+    def campus_floor_rank(campus_floor: tuple[str, str]) -> tuple[int, str]:
+        return floor_rank(campus_floor[1])
+
+    lines_by_floor: dict[tuple[str, str], list[str]] = {}
+    for item in items:
+        timetable = timetables_by_identity.get(item.identity)
+        locations = models.Location.from_str(item.name)
+        floor = locations[0].floor if locations else "?"
+        campus = locations[0].campus if locations else ""
+
+        gaps = utils_.free_periods(
+            timetable.events if timetable else [], window_start, window_end
+        )
+
+        room = item.name.split(".", 1)[-1]
+        lines_by_floor.setdefault((campus, floor), []).append(
+            f"**{room}** {room_status(gaps, window_start, window_end)}"
+        )
+
+    labels = ", ".join(
+        f"{models.BUILDINGS[campus][code]} ({campus}.{code})"
+        for campus, code in matches
+    )
+    embed = hikari.Embed(description=f"**{labels}** — {day.strftime('%A %d %b')}")
+
+    for campus_floor in sorted(lines_by_floor, key=campus_floor_rank):
+        campus, floor = campus_floor
+        title = (
+            f"Floor {floor}"
+            if len({c for c, _ in lines_by_floor}) == 1
+            else f"{campus} Floor {floor}"
+        )
+        embed.add_field(title, "\n".join(lines_by_floor[campus_floor]))
+
+    await ctx.respond(embed=embed)
 
 
 @arc.loader
