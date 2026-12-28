@@ -473,10 +473,12 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "nox" },
     { name = "pyright" },
     { name = "ruff" },
     { name = "uv" },
+]
+nox = [
+    { name = "nox" },
 ]
 
 [package.metadata]
@@ -488,11 +490,11 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "nox", specifier = ">=2026.12.24" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "ruff", specifier = ">=0.17.8" },
     { name = "uv", specifier = ">=0.14.0" },
 ]
+nox = [{ name = "nox", specifier = ">=2026.12.24" }]
 
 [[package]]
 name = "ruff"

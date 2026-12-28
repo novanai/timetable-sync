@@ -13,10 +13,12 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "nox>=2026.12.24",
     "pyright>=1.1.414",
     "ruff>=0.17.8",
     "uv>=0.14.0",
+]
+nox = [
+    "nox>=2026.12.24",
 ]
 
 [build-system]
