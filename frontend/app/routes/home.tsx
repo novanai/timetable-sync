@@ -6,6 +6,8 @@ export function meta(_args: Route.MetaArgs) {
   return [
     { title: "TimetableSync" },
     { name: "description", content: "A better way to view your timetable, with the ability to integrate with 3rd party services." },
+    { property: "og:title", content: "TimetableSync" },
+    { property: "og:description", content: "A better way to view your timetable, with the ability to integrate with 3rd party services." },
   ];
 }
 

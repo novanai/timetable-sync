@@ -20,7 +20,7 @@ import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
 import "@mantine/schedule/styles.css";
 import "./app.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     isRouteErrorResponse,
     Link,
@@ -32,6 +32,7 @@ import {
     useLocation,
 } from "react-router";
 import { DEFAULT_THEME_ID, getTheme, THEMES, timetableVariantColorsResolver, type ThemeId } from "~/lib/themes";
+import { absoluteSiteUrl } from "~/lib/og";
 
 const pages = [
     { name: "Home", path: "/", external: false },
@@ -80,6 +81,49 @@ function ThemeSwatch({ color }: { color: string }) {
 }
 
 /**
+ * Tracks the OS colour scheme via `prefers-color-scheme`, so the "Auto" theme
+ * can follow it. Starts as `"light"` on both the server and the first client
+ * render (matching SSR), then settles to the real value in an effect — the same
+ * deferred-application pattern the theme picker uses for localStorage.
+ */
+function useSystemColorScheme(): "light" | "dark" {
+    const [scheme, setScheme] = useState<"light" | "dark">("light");
+
+    useEffect(() => {
+        const query = window.matchMedia("(prefers-color-scheme: dark)");
+        const update = () => setScheme(query.matches ? "dark" : "light");
+        update();
+        query.addEventListener("change", update);
+        return () => query.removeEventListener("change", update);
+    }, []);
+
+    return scheme;
+}
+
+/**
+ * Site-wide social meta, rendered once in the Layout head. React 19 hoists
+ * `<meta>` tags rendered in the component tree into `<head>`, including in the
+ * SSR HTML crawlers see. (`og:url` comes from the `OG_URL` runtime environment
+ * variable — see lib/og.ts; the tag is omitted entirely when it is unset.)
+ *
+ * Note: React Router's route-level `meta` exports *replace* the root's for
+ * matched routes, so site-wide defaults live here rather than in a root `meta`
+ * export; per-route `og:title`/`og:description` stay in each route's export.
+ */
+function SiteMeta() {
+    const location = useLocation();
+    const url = absoluteSiteUrl(location.pathname, location.search);
+    return (
+        <>
+            <meta property="og:site_name" content="TimetableSync" />
+            <meta property="og:type" content="website" />
+            <meta name="twitter:card" content="summary" />
+            {url && <meta property="og:url" content={url} />}
+        </>
+    );
+}
+
+/**
  * Replaces the old daisyUI theme dropdown: each theme is a primary colour
  * plus a light/dark scheme, persisted to localStorage.
  */
@@ -101,7 +145,7 @@ function ThemePicker() {
                 </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown>
-                {(["Light", "Dark"] as const).map((group) => (
+                {(["System", "Light", "Dark"] as const).map((group) => (
                     <div key={group}>
                         <Menu.Label>{group}</Menu.Label>
                         {THEMES.filter((theme) => theme.group === group).map((theme) => (
@@ -196,6 +240,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
         defaultValue: DEFAULT_THEME_ID,
     });
     const theme = getTheme(themeId);
+    // The "Auto" theme follows the OS; every other theme forces its scheme.
+    const systemScheme = useSystemColorScheme();
+    const effectiveScheme = theme.colorScheme === "auto" ? systemScheme : theme.colorScheme;
 
     return (
         <html lang="en">
@@ -205,13 +252,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Meta />
                 <Links />
                 <ColorSchemeScript />
+                <SiteMeta />
             </head>
             {/* Per-theme page tint (daisyUI-style); Mantine surfaces (header,
                 inputs, modals) keep their scheme-standard colours and sit on
                 top of it. */}
             <body style={{ backgroundColor: theme.background }}>
                 <MantineProvider
-                    forceColorScheme={theme.colorScheme}
+                    forceColorScheme={effectiveScheme}
                     theme={{
                         primaryColor: theme.primaryColor,
                         variantColorResolver: timetableVariantColorsResolver,

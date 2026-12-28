@@ -1,15 +1,15 @@
 import { defaultVariantColorsResolver, parseThemeColor } from "@mantine/core";
 import type { MantineColor, VariantColorsResolver } from "@mantine/core";
 
-export type ThemeId = "winter" | "bumblebee" | "emerald" | "night" | "dracula" | "forest";
+export type ThemeId = "auto" | "winter" | "bumblebee" | "emerald" | "night" | "dracula" | "forest";
 
 export interface AppTheme {
     id: ThemeId;
     /** Display name shown in the theme picker. */
     name: string;
-    group: "Light" | "Dark";
+    group: "System" | "Light" | "Dark";
     primaryColor: MantineColor;
-    colorScheme: "light" | "dark";
+    colorScheme: "light" | "dark" | "auto";
     /** Page background tint (daisyUI-style); applied to `<body>` in root.tsx. */
     background: string;
 }
@@ -20,6 +20,15 @@ export interface AppTheme {
  * night → blue, dracula → pink, forest → teal (dark schemes).
  */
 export const THEMES: readonly AppTheme[] = [
+    {
+        id: "auto",
+        name: "Auto (system)",
+        group: "System",
+        primaryColor: "blue",
+        colorScheme: "auto",
+        // Follows the OS scheme, so defer to Mantine's own body colour.
+        background: "var(--mantine-color-body)",
+    },
     {
         id: "winter",
         name: "Blue",
