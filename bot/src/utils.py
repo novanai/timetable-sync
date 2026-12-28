@@ -1,9 +1,10 @@
+import dataclasses
+import datetime as dt
+import enum
+
 import human_readable
 import parsedatetime
-import enum
-import datetime
-from timetable import models, utils
-import dataclasses
+lazy from timetable import models
 
 
 class TimePeriod(enum.Enum):
@@ -17,16 +18,16 @@ def str_to_datetime(
     parser: parsedatetime.Calendar,
     text: str,
     include_day: bool = False,
-) -> tuple[str, datetime.datetime] | None:
+) -> tuple[str, dt.datetime] | None:
     """Parse an isoformatted datetime or human readable timestring into a properly formatting string and datetime."""
     try:
-        time = datetime.datetime.fromisoformat(text)
-        return time.strftime("%H:%M %A %d %b"), time
+        time = dt.datetime.fromisoformat(text)
+        return time.strftime("%H:%M %A %d %b %Y"), time
     except ValueError:
         pass
 
     time, result = parser.parseDT(text)
-    assert isinstance(time, datetime.datetime)
+    assert isinstance(time, dt.datetime)
 
     if isinstance(result, parsedatetime.pdtContext):
         result = result.dateTimeFlag
@@ -37,12 +38,12 @@ def str_to_datetime(
         return None
 
     if time_period is TimePeriod.DATE:
-        name = time.strftime("%A %d %b")
+        name = time.strftime("%A %d %b %Y")
         time = time.replace(hour=0, minute=0, second=0, microsecond=0)
         if include_day:
-            time += datetime.timedelta(days=1)
+            time += dt.timedelta(days=1)
     else:
-        name = time.strftime("%H:%M %A %d %b")
+        name = time.strftime("%H:%M %A %d %b %Y")
 
     relative = human_readable.day(time.date(), formatting="")
     if relative:
@@ -53,36 +54,35 @@ def str_to_datetime(
 
 @dataclasses.dataclass
 class TimeGap:
-    start: datetime.datetime
-    end: datetime.datetime
+    start: dt.datetime
+    end: dt.datetime
 
 
 def gather_events(
-    events: list[models.utils.EventDisplayData],
-    start: datetime.datetime,
-    end: datetime.datetime,
-) -> list[utils.EventDisplayData | TimeGap]:
-    events.sort(key=lambda e: e.original_event.start)
+    events: list[models.Event],
+    start: dt.datetime,
+    end: dt.datetime,
+) -> list[models.Event | TimeGap]:
+    if not events:
+        return []
 
-    final: list[utils.EventDisplayData | TimeGap] = []
+    start = start.astimezone(dt.UTC)
+    end = end.astimezone(dt.UTC)
 
-    event = events[0]
-    if event.original_event.start.hour > 8:
-        final.append(TimeGap(start.replace(hour=8), event.original_event.start))
-        final.append(event)
+    events.sort(key=lambda e: e.start)
+
+    final: list[models.Event | TimeGap] = []
+
+    if events[0].start.hour > 8:
+        final.append(TimeGap(start.replace(hour=8), events[0].start))
 
     for i in range(1, len(events)):
-        if events[i].original_event.start > events[i - 1].original_event.end:
-            final.append(
-                TimeGap(
-                    events[i - 1].original_event.end,
-                    events[i].original_event.start,
-                )
-            )
+        if events[i].start > events[i - 1].end:
+            final.append(TimeGap(events[i - 1].end, events[i].start))
 
-        final.append(event)
+        final.append(events[i])
 
-    if events[-1].original_event.end.hour < 19:
-        final.append(TimeGap(events[-1].original_event.end, end.replace(hour=19)))
+    if events[-1].end.hour < 19:
+        final.append(TimeGap(events[-1].end, end.replace(hour=19)))
 
     return final

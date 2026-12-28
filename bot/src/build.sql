@@ -8,3 +8,8 @@ CREATE TABLE IF NOT EXISTS default_modules (
     module_id TEXT,
     PRIMARY KEY (user_id, module_id)
 );
+
+CREATE TABLE IF NOT EXISTS default_ranges (
+    user_id BIGINT PRIMARY KEY,
+    range_type TEXT
+);

@@ -1,15 +1,17 @@
-FROM python:3.13.12-slim
+FROM python:3.15-slim
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y python3-icu git
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml .
-COPY uv.lock .
+COPY bot/pyproject.toml .
+COPY bot/uv.lock .
+
+COPY timetable /timetable
 
 RUN uv sync --frozen
 
-COPY src src
+COPY bot/src src
 
 CMD [ "uv", "run", "-m", "src" ]
