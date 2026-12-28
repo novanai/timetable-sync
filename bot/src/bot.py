@@ -111,6 +111,16 @@ async def startup_hook(client: arc.GatewayClient) -> None:
     )
 
 
+@client.add_shutdown_hook
+@client.inject_dependencies
+async def shutdown_hook(client: arc.GatewayClient) -> None:
+    timetable_api = client.get_type_dependency(TimetableAPI)
+    await timetable_api.cache.client.close()
+
+    db = client.get_type_dependency(Database)
+    await db.stop()
+
+
 @bot.listen(hikari.ExceptionEvent)
 async def error_handler(event: hikari.ExceptionEvent[hikari.Event]) -> None:
     if (
