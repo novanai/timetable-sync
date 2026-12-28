@@ -8,6 +8,7 @@ import ColorHashModule from "color-hash";
 import dayjs from "dayjs";
 import "dayjs/locale/en-gb"; // weeks start on Monday
 import type { TimetableEventResource } from "~/lib/api";
+import { TIMETABLE_EVENT_VARIANT } from "~/lib/themes";
 
 dayjs.locale("en-gb");
 
@@ -87,6 +88,9 @@ export function parseScheduleEvents(data: TimetableEventResource[]): TimetableSc
             start: start.format(EVENT_TIME_FORMAT),
             end: end.format(EVENT_TIME_FORMAT),
             color: eventColor(summary),
+            // Custom variant resolved by `timetableVariantColorsResolver`
+            // (see themes.ts); the library only types it as 'filled' | 'light'.
+            variant: TIMETABLE_EVENT_VARIANT as unknown as TimetableScheduleEvent["variant"],
             payload: { resource },
         };
     });

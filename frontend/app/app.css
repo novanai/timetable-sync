@@ -15,3 +15,16 @@
 [data-mantine-color-scheme="dark"] .mantine-ScheduleEvent-event:hover {
     filter: brightness(1.12);
 }
+
+/* Fraction of each event's shade-8 hue used for its block background — the
+ * single knob read by `timetableVariantColorsResolver` (themes.ts) via
+ * `color-mix`. Mantine's own `-light` variant variable is unusable here: its
+ * generated stylesheet flips it per colour scheme (a ~5% wash in light mode,
+ * a fully opaque shade in dark mode). Medium tint in light mode; slightly
+ * stronger in dark mode so blocks keep their presence on dark bodies. */
+:root {
+    --tt-event-tint: 40%;
+}
+[data-mantine-color-scheme="dark"] {
+    --tt-event-tint: 42%;
+}

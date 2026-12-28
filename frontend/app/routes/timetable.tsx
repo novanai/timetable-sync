@@ -323,6 +323,12 @@ export default function Timetable() {
     const eventColorName = selectedEvent?.color;
     const colorVar = (shade: "filled" | "light") =>
         eventColorName ? `var(--mantine-color-${eventColorName}-${shade})` : undefined;
+    // Same tint formula as `timetableVariantColorsResolver` (see themes.ts and
+    // the `--tt-event-tint` knob in app.css), so the modal header wash matches
+    // the calendar block's background in both colour schemes.
+    const eventTint = eventColorName
+        ? `color-mix(in srgb, ${colorVar("filled")} var(--tt-event-tint), transparent)`
+        : undefined;
 
     // Activity-type icon/label for the modal's Type row, if the event name parsed.
     const selectedActivityMeta = selectedEvent
@@ -430,7 +436,7 @@ export default function Timetable() {
                         ? { borderInlineStart: `4px solid ${colorVar("filled")}` }
                         : undefined,
                     header: eventColorName
-                        ? { backgroundColor: colorVar("light") }
+                        ? { backgroundColor: eventTint }
                         : undefined,
                 }}
             >

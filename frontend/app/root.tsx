@@ -31,7 +31,7 @@ import {
     ScrollRestoration,
     useLocation,
 } from "react-router";
-import { DEFAULT_THEME_ID, getTheme, THEMES, type ThemeId } from "~/lib/themes";
+import { DEFAULT_THEME_ID, getTheme, THEMES, timetableVariantColorsResolver, type ThemeId } from "~/lib/themes";
 
 const pages = [
     { name: "Home", path: "/", external: false },
@@ -206,11 +206,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Links />
                 <ColorSchemeScript />
             </head>
-            <body>
+            {/* Per-theme page tint (daisyUI-style); Mantine surfaces (header,
+                inputs, modals) keep their scheme-standard colours and sit on
+                top of it. */}
+            <body style={{ backgroundColor: theme.background }}>
                 <MantineProvider
                     forceColorScheme={theme.colorScheme}
                     theme={{
                         primaryColor: theme.primaryColor,
+                        variantColorResolver: timetableVariantColorsResolver,
                         fontFamily:
                             '"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"',
                     }}
