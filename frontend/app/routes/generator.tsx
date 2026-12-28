@@ -1,6 +1,7 @@
 import type { Route } from "./+types/generator";
-import { Container, Stack, Title } from "@mantine/core";
+import { Button, Container, Stack, Title } from "@mantine/core";
 import { useEffect, useMemo, useState } from "react";
+import { IconX } from "@tabler/icons-react";
 import SearchSelect from "~/components/SearchSelect";
 import UrlBlock from "~/components/UrlBlock";
 import {
@@ -58,6 +59,10 @@ export default function Generator() {
         return loaders;
     }, []);
 
+    const hasSelections =
+        TIMETABLE_CATEGORIES.some(({ id }) => selections[id].length > 0) ||
+        societyOptions.length > 0;
+
     return (
         <Container size="sm">
             <Title order={2} mb="xs">
@@ -77,8 +82,24 @@ export default function Generator() {
                         onChange={(options) =>
                             setSelections((prev) => ({ ...prev, [id]: options }))
                         }
+                        closeOnSelect
                     />
                 ))}
+                {hasSelections && (
+                    <Button
+                        variant="subtle"
+                        color="red"
+                        size="compact-sm"
+                        style={{ alignSelf: "flex-start" }}
+                        leftSection={<IconX size={14} />}
+                        onClick={() => {
+                            setSelections(emptySelections);
+                            setSocietyOptions([]);
+                        }}
+                    >
+                        Clear all
+                    </Button>
+                )}
             </Stack>
 
             <UrlBlock url={urls.timetable} />
@@ -96,6 +117,7 @@ export default function Generator() {
                     loadOptions={searchSocieties}
                     value={societyOptions}
                     onChange={setSocietyOptions}
+                    closeOnSelect
                 />
             </Stack>
 

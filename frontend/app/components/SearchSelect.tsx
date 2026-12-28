@@ -1,6 +1,6 @@
 import { MultiSelect } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Option } from "~/lib/api";
 
 const DEBOUNCE_MS = 300;
@@ -16,6 +16,8 @@ type SearchSelectProps = {
     loadOptions: (query: string) => Promise<Option[]>;
     value: readonly Option[];
     onChange: (value: readonly Option[]) => void;
+    /** Close the dropdown after each selection (useful when most people only pick one item). */
+    closeOnSelect?: boolean;
 };
 
 /**
@@ -31,7 +33,9 @@ export default function SearchSelect({
     loadOptions,
     value,
     onChange,
+    closeOnSelect = false,
 }: SearchSelectProps) {
+    const inputRef = useRef<HTMLInputElement>(null);
     const [search, setSearch] = useState("");
     const [debouncedSearch] = useDebouncedValue(search, DEBOUNCE_MS);
     const [options, setOptions] = useState<readonly Option[]>([]);
@@ -82,6 +86,7 @@ export default function SearchSelect({
 
     return (
         <MultiSelect
+            ref={inputRef}
             name={name}
             label={label}
             placeholder={placeholder}
@@ -89,7 +94,13 @@ export default function SearchSelect({
             clearable
             data={data}
             value={value.map((option) => option.value)}
-            onChange={(values) =>
+            onChange={(values) => {
+                if (closeOnSelect) {
+                    // Blur closes the dropdown for searchable selects; also reset
+                    // the search so reopening shows the full option list.
+                    inputRef.current?.blur();
+                    setSearch("");
+                }
                 onChange(
                     values.map(
                         (optionValue) =>
@@ -98,8 +109,8 @@ export default function SearchSelect({
                                 value: optionValue,
                             }
                     )
-                )
-            }
+                );
+            }}
             searchValue={search}
             onSearchChange={setSearch}
             loading={loading}

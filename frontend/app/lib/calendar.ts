@@ -55,12 +55,26 @@ export function eventColor(title: string): MantineColor {
 }
 
 type TimetableEventResource = {
-    extras?: { summary?: string; description?: string; location?: string; location_long?: string };
+    extras?: {
+        summary?: string;
+        description?: string;
+        location?: string;
+        location_long?: string;
+        /** Parsed event-name segments; `activity_type` is the raw letter (P/L/T/W/S/E). */
+        event_name_data?: { activity_type?: string }[];
+    };
     start?: string;
     end?: string;
     staff_member?: string;
     weeks?: number[];
 };
+
+/** The activity-type letter of an event (`P`, `L`, `T`, `W`, `S`, `E`), or `null`
+ *  when the event name could not be parsed into segments. Mirrors
+ *  `timetable.models.ActivityType` in the backend's `timetable` package. */
+export function activityTypeOf(event: TimetableScheduleEvent): string | null {
+    return event.payload?.resource.extras?.event_name_data?.[0]?.activity_type ?? null;
+}
 
 /** A schedule event carrying the raw API payload in `payload.resource`. */
 export type TimetableScheduleEvent = ScheduleEventData<{ resource: TimetableEventResource }>;
