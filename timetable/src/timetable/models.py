@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import collections
-import datetime
+import datetime as dt
 import enum
+import functools
 import logging
 import re
 import typing as t
@@ -10,24 +11,32 @@ from uuid import UUID
 
 import msgspec
 
-from src import types, utils
+from timetable import utils
 
 logger = logging.getLogger(__name__)
 
 T = t.TypeVar("T", bound="PayloadModel")
 CategoryItemT = t.TypeVar("CategoryItemT", bound="BasicCategoryItem")
 
+_SEMESTER = "0|1,2|2,3|3,1|1|2|3|TM|AY"
+
+EVENT_NAME_CACHE_SIZE = 16384
+"""Maximum number of distinct event names memoised by ``_parse_event_name``."""
+
 LOCATION_REGEX = re.compile(
     r"^((?P<campus>[A-Z]{3})\.)?(?P<building>VB|[A-Z][AC-FH-Z]?)(?P<floor>[BG1-9])(?P<room>[0-9\-A-Za-z ()]+)$"
 )
 
 EVENT_NAME_REGEX = re.compile(
-    r"(?P<modules_semester>[A-Z]{2,3}\d{4}(?:\/(?:[A-Z]{2,3}\d{4}|\d{2,4}))*(?:\[(?:1|1,2|2|2,3|3|3,1|TM|AY)\][A-Z]{2,3}\d{4})*\[(?:1|1,2|2|2,3|3|3,1|TM|AY)\])"
-    r"(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{1,2})[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
+    r"(?P<modules_semester>[A-Z]{1,3}\d{1,6}(?:\/(?:[A-Z]{1,3}\d{1,6}|\d{1,6}))*(?:\[(?:"
+    + _SEMESTER
+    + r")\][A-Z]{1,3}\d{1,6})*\[(?:"
+    + _SEMESTER
+    + r")\])(?:(?P<delivery_type>OC|0C|AY|AS|ASY|SY|HY)\/)?(?:(?P<activity_type>[PLTWSE])\d{0,2})?[^\/\n]*(?:\/(?P<group_number>\d{2}))?"
 )
 
 MODULES_SEMESTER_VERSION_1 = re.compile(
-    r"^(?P<modules>(?:[A-Z]{2,3}\d{4}\/?)+)\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]$"
+    r"^(?P<modules>(?:[A-Z]{1,3}\d{1,6}\/?)+)\[(?P<semester>" + _SEMESTER + r")\]$"
 )
 """
 matches:
@@ -38,7 +47,7 @@ matches:
 # NOTE: this will do a partial match on version 1, so you MUST match
 # with version 1 first and only use version 2 if there were no matches
 MODULES_SEMESTER_VERSION_2 = re.compile(
-    r"(?P<module>[A-Z]{2,3}\d{4})\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]"
+    r"(?P<module>[A-Z]{1,3}\d{1,6})\[(?P<semester>" + _SEMESTER + r")\]"
 )
 """
 matches:
@@ -47,7 +56,9 @@ matches:
 """
 
 MODULES_SEMESTER_VERSION_3 = re.compile(
-    r"^(?P<name>[A-Z]{3})(?P<codes>\d{4}\/(?:\d{4}|\d{2}))\[(?P<semester>1|1,2|2|2,3|3|3,1|TM|AY)\]$"
+    r"^(?P<name>[A-Z]{1,3})(?P<codes>\d{1,6}\/(?:\d{1,6}|\d{1,2}))\[(?P<semester>"
+    + _SEMESTER
+    + r")\]$"
 )
 """
 matches:
@@ -55,7 +66,15 @@ matches:
 - SPA1035/30[1]OC/L1/01
 """
 
-SEMESTER_CODE = re.compile(r"\[(1|1,2|2|2,3|3|3,1|TM|AY)\]")
+SEMESTER_CODE = re.compile(r"\[(?:" + _SEMESTER + r")\]")
+
+MISSING_SEMESTER_CLOSING_BRACKET = re.compile(
+    r"\[(?P<semester>" + _SEMESTER + r")(?=[A-Z0-9])"
+)
+"""
+Repairs event names whose semester bracket is never closed, e.g.:
+- BAA1112[1OC/T1/01 -> BAA1112[1]OC/T1/01
+"""
 
 EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
     " ": "",
@@ -70,6 +89,7 @@ EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
     "]]": "]",
     "/]": "/",
     "[/": "/",
+    "|": "]",
 }
 
 FLOOR_ORDER: t.Final[str] = "BG123456789"
@@ -154,6 +174,8 @@ class DisplayEnum(enum.Enum):
 class Semester(DisplayEnum):
     """The semester."""
 
+    UNKNOWN = "0"
+    """Unspecified semester."""
     SEMESTER_1 = "1"
     """Semester 1."""
     SEMESTER_2 = "2"
@@ -342,9 +364,9 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
     identity: UUID
     """Unique identity of the event."""
-    start: datetime.datetime
+    start: dt.datetime
     """Start time of the event."""
-    end: datetime.datetime
+    end: dt.datetime
     """End time of the event."""
     status_identity: UUID
     """This appears to be an identity shared between events of the same activity type and number.
@@ -367,7 +389,7 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     """The activity type, almost always `"On Campus"`, `"Synchronous (Online, live)"`,
     `"Asynchronous (Recorded)"` or `"Booking"`.
     """
-    last_modified: datetime.datetime
+    last_modified: dt.datetime
     """The last time this event was modified."""
     module_name: str | None
     """The full module name.
@@ -379,8 +401,8 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     ### Example
     Blott S
     """
-    weeks: list[int] | None
-    """List of week numbers this event takes place on."""
+    weeks: tuple[int, ...] | None
+    """Week numbers this event takes place on."""
     group_name: str | None
     """The group name, if parsed from either the event name or description."""
     extras: ExtraEventData
@@ -398,7 +420,7 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
         module_name: str | None = None
         staff_member: str | None = None
-        weeks: list[int] | None = None
+        weeks: tuple[int, ...] | None = None
 
         for item in payload["ExtraProperties"]:
             rank = item["Rank"]
@@ -412,9 +434,11 @@ class Event(FromPayloadsMixin, msgspec.Struct):
         group_name: str | None = None
         for grp in ("group", "grp"):
             for value in (payload["Name"], payload["Description"]):
-                value: str = value.lower().replace(" ", "")  # noqa: PLW2901
-                if grp in value and (index := value.index(grp) + len(grp)) < len(value):
-                    group_name = value[index].upper()
+                normalised = value.lower().replace(" ", "")
+                if grp in normalised and (
+                    index := normalised.index(grp) + len(grp)
+                ) < len(normalised):
+                    group_name = normalised[index].upper()
                     break
 
         extras = ExtraEventData.from_event(
@@ -428,14 +452,14 @@ class Event(FromPayloadsMixin, msgspec.Struct):
 
         return cls(
             identity=UUID(payload["Identity"]),
-            start=datetime.datetime.fromisoformat(payload["StartDateTime"]),
-            end=datetime.datetime.fromisoformat(payload["EndDateTime"]),
+            start=dt.datetime.fromisoformat(payload["StartDateTime"]),
+            end=dt.datetime.fromisoformat(payload["EndDateTime"]),
             status_identity=UUID(payload["StatusIdentity"]),
             locations=locations,
             description=description,
             name=name,
             event_type=event_type,
-            last_modified=datetime.datetime.fromisoformat(payload["LastModified"]),
+            last_modified=dt.datetime.fromisoformat(payload["LastModified"]),
             module_name=module_name,
             staff_member=staff_member,
             weeks=weeks,
@@ -456,108 +480,127 @@ class EventNameData(msgspec.Struct):
     """The semester this event takes place in."""
     delivery_type: DeliveryType | None
     """The delivery type of this event. May be `None`."""
-    activity_type: ActivityType
-    """The activity type of this event."""
+    activity_type: ActivityType | None
+    """The activity type of this event. May be `None`
+    (e.g. when the event name carries no activity token)."""
     group_number: int | None
     """The group this event is for. May be `None`."""
 
     @classmethod
     def from_str(cls, data: str) -> list[EventNameData]:
-        # Some error correction
-        data = data.upper()
-        for original, substitution in EVENT_NAME_SUBSTITUTIONS.items():
-            data = data.replace(original, substitution)
+        """Parse a raw event name into its event name data.
 
-        matches: list[EventNameData] = []
+        The parse itself is memoised (see :func:`_parse_event_name`); a
+        copy of the cached list is returned so callers can't mutate it.
+        """
+        event_name_data = _parse_event_name(data)
+        if not event_name_data:
+            logger.warning(f"Failed to parse: {_normalise_event_name(data)}")
+        return list(event_name_data)
 
-        def get_modules(module_str: str) -> list[str]:
-            return [module for module in module_str.split("/") if module.strip()]
 
-        def get_module_codes(name: str, codes: list[str]) -> list[str]:
-            base_code = codes[0][:2]
-            modules: list[str] = []
+def _normalise_event_name(data: str) -> str:
+    """Apply the error-correction substitutions to a raw event name."""
+    data = data.upper()
+    for original, substitution in EVENT_NAME_SUBSTITUTIONS.items():
+        data = data.replace(original, substitution)
+    return MISSING_SEMESTER_CLOSING_BRACKET.sub(r"[\g<semester>]", data)
 
-            for code in codes:
-                if len(code) == 2:
-                    modules.append(f"{name}{base_code}{code}")
-                else:
-                    assert len(code) == 4
-                    modules.append(f"{name}{code}")
 
-            return modules
+@functools.lru_cache(maxsize=EVENT_NAME_CACHE_SIZE)
+def _parse_event_name(data: str) -> list[EventNameData]:
+    """Parse a raw event name into its event name data. Memoised.
 
-        def get_semester(semester_str: str) -> Semester:
-            return Semester(semester_str)
+    Event names repeat heavily across events (the same module name appears
+    on dozens of events), so caching the parse collapses most calls to a
+    dict lookup.
+    """
+    data = _normalise_event_name(data)
 
-        def get_delivery_type(deliver_str: str | None) -> DeliveryType | None:
-            if not deliver_str:
-                return None
+    matches: list[EventNameData] = []
 
-            if deliver_str == "0C":
-                deliver_str = "OC"
-            elif deliver_str in {"AS", "ASY"}:
-                deliver_str = "AY"
+    def get_modules(module_str: str) -> list[str]:
+        return [module for module in module_str.split("/") if module.strip()]
 
-            return DeliveryType(deliver_str)
+    def get_module_codes(name: str, codes: list[str]) -> list[str]:
+        base_code = codes[0][:2]
+        modules: list[str] = []
 
-        def get_activity_type(activity_str: str) -> ActivityType:
-            return ActivityType(activity_str)
+        for code in codes:
+            if len(code) == 2:
+                modules.append(f"{name}{base_code}{code}")
+            else:
+                modules.append(f"{name}{code}")
 
-        def get_group_number(group_str: str | None) -> int | None:
-            return int(group_str) if group_str else None
+        return modules
 
-        for match in EVENT_NAME_REGEX.finditer(data):
-            modules_semester = match.group("modules_semester")
-            delivery_type = get_delivery_type(match.group("delivery_type"))
-            activity_type = get_activity_type(match.group("activity_type"))
-            group_number = get_group_number(match.group("group_number"))
+    def get_semester(semester_str: str) -> Semester:
+        return Semester(semester_str)
 
-            modules: list[str] | None = None
-            semester: Semester | None = None
+    def get_delivery_type(deliver_str: str | None) -> DeliveryType | None:
+        if not deliver_str:
+            return None
 
-            if ms_match := MODULES_SEMESTER_VERSION_1.match(modules_semester):
-                modules = get_modules(ms_match.group("modules"))
-                semester = get_semester(ms_match.group("semester"))
+        if deliver_str == "0C":
+            deliver_str = "OC"
+        elif deliver_str in {"AS", "ASY"}:
+            deliver_str = "AY"
 
-            elif not ms_match and (
-                ms_match := list(MODULES_SEMESTER_VERSION_2.finditer(modules_semester))
-            ):
-                modules = []
-                semesters: list[str] = []
-                for ms in ms_match:
-                    modules.append(ms.group("module"))
-                    semesters.append(ms.group("semester"))
+        return DeliveryType(deliver_str)
 
-                assert (
-                    len(set(semesters)) <= 1
-                )  # semesters should contain a single unique value
-                semester = get_semester(semesters[0])
+    def get_activity_type(activity_str: str | None) -> ActivityType | None:
+        if not activity_str:
+            return None
+        return ActivityType(activity_str)
 
-            elif not ms_match and (
-                ms_match := MODULES_SEMESTER_VERSION_3.match(modules_semester)
-            ):
-                modules = get_module_codes(
-                    ms_match.group("name"),
-                    ms_match.group("codes").split("/"),
-                )
-                semester = get_semester(ms_match.group("semester"))
+    def get_group_number(group_str: str | None) -> int | None:
+        return int(group_str) if group_str else None
 
-            assert modules is not None and semester is not None
+    for match in EVENT_NAME_REGEX.finditer(data):
+        modules_semester = match.group("modules_semester")
+        delivery_type = get_delivery_type(match.group("delivery_type"))
+        activity_type = get_activity_type(match.group("activity_type"))
+        group_number = get_group_number(match.group("group_number"))
 
-            matches.append(
-                cls(
-                    module_codes=modules,
-                    semester=semester,
-                    delivery_type=delivery_type,
-                    activity_type=activity_type,
-                    group_number=group_number,
-                )
+        modules: list[str] | None = None
+        semester: Semester | None = None
+
+        if ms_match := MODULES_SEMESTER_VERSION_1.match(modules_semester):
+            modules = get_modules(ms_match.group("modules"))
+            semester = get_semester(ms_match.group("semester"))
+
+        elif ms_match := list(MODULES_SEMESTER_VERSION_2.finditer(modules_semester)):
+            modules = []
+            semesters: list[str] = []
+            for ms in ms_match:
+                modules.append(ms.group("module"))
+                semesters.append(ms.group("semester"))
+
+            assert (
+                len(set(semesters)) <= 1
+            )  # semesters should contain a single unique value
+            semester = get_semester(semesters[0])
+
+        elif ms_match := MODULES_SEMESTER_VERSION_3.match(modules_semester):
+            modules = get_module_codes(
+                ms_match.group("name"),
+                ms_match.group("codes").split("/"),
             )
+            semester = get_semester(ms_match.group("semester"))
 
-        if not matches:
-            logger.warning(f"Failed to parse: {data}")
+        assert modules is not None and semester is not None
 
-        return matches
+        matches.append(
+            EventNameData(
+                module_codes=modules,
+                semester=semester,
+                delivery_type=delivery_type,
+                activity_type=activity_type,
+                group_number=group_number,
+            )
+        )
+
+    return matches
 
 
 class ExtraEventData(msgspec.Struct):
@@ -578,10 +621,10 @@ class ExtraEventData(msgspec.Struct):
     description: str
     """Description of this event."""
 
-    # TODO: split into sub-methods
     @classmethod
     def from_event(
         cls,
+        *,
         name: str,
         event_type: str,
         description: str | None,
@@ -590,97 +633,119 @@ class ExtraEventData(msgspec.Struct):
         locations: list[Location],
     ) -> t.Self:
         event_name_data = EventNameData.from_str(name)
+        activity = _get_activity(description, event_name_data)
 
-        # SUMMARY
-
-        name = re.sub(SEMESTER_CODE, "", n) if (n := module_name) else name
-
-        if description and description.lower().strip() == "lab":
-            activity = "Lab"
-        elif event_name_data:
-            activity = event_name_data[0].activity_type.display
-        else:
-            activity = None
-
-        if activity and group_name:
-            summary_long = f"({activity}, Group {group_name})"
-        elif activity:
-            summary_long = f"({activity})"
-        elif group_name:
-            summary_long = f"(Group {group_name})"
-        else:
-            summary_long = None
-
-        summary_long = utils.title_case(
-            (name + (f" {summary_long}" if summary_long else "")).strip()
+        summary, summary_long = _build_summary(name, module_name, activity, group_name)
+        location, location_long = _build_locations(locations, event_type)
+        description = _build_description(
+            event_name_data, event_type, description, activity
         )
-        summary_short = utils.title_case(name)
-        if group_name:
-            summary_short = f"{summary_short} (Group {group_name})".strip()
-
-        # LOCATIONS
-
-        if locations:
-            # dict[(campus, building)] = [locations]  # noqa: ERA001
-            locations_: dict[tuple[str, str] | None, list[Location]] = (
-                collections.defaultdict(list)
-            )
-
-            for loc in locations:
-                if loc.original is not None:
-                    locations_[None].append(loc)
-                else:
-                    locations_[(loc.campus, loc.building)].append(loc)
-
-            locations_long: list[str] = []
-            locations_short: list[str] = []
-            for main, locs in locations_.items():
-                if main is None:
-                    locs_ = [loc.original for loc in locs]
-                    assert types.is_str_list(locs_)
-                    loc_string = ", ".join(locs_)
-                    locations_long.append(loc_string)
-                    locations_short.append(loc_string)
-                    continue
-
-                campus, building = main
-                building = BUILDINGS[campus].get(building, "[unknown]")
-                campus = CAMPUSES[campus]
-                locs = sorted(locs, key=lambda r: r.room)  # noqa: PLW2901
-                locs = sorted(locs, key=lambda r: FLOOR_ORDER.index(r.floor))  # noqa: PLW2901
-                locations_long.append(
-                    f"{', '.join((f'{loc.building}{loc.floor}{loc.room}' for loc in locs))} ({building}, {campus})"
-                )
-                locations_short.append(
-                    f"{', '.join((f'{loc.building}{loc.floor}{loc.room}' for loc in locs))}"
-                )
-
-            location_long = ", ".join(locations_long)
-            location_short = ", ".join(locations_short)
-        else:
-            location_long = event_type
-            location_short = event_type
-
-        # DESCRIPTION
-
-        event_type = (
-            data[0].delivery_type.display
-            if (data := event_name_data) and data[0].delivery_type is not None
-            else event_type
-        )
-        if event_type.lower().strip() == "booking":
-            description = f"{description}, {event_type}" if description else event_type
-        else:
-            description = f"{activity}, {event_type}" if activity else event_type
 
         return cls(
             event_name_data=event_name_data,
-            summary=summary_short,
+            summary=summary,
             summary_long=summary_long,
-            location=location_short,
+            location=location,
             location_long=location_long,
             description=description,
         )
+
+
+def _get_activity(
+    description: str | None, event_name_data: list[EventNameData]
+) -> str | None:
+    """Get the display name of this event's activity type."""
+    if description and description.lower().strip() == "lab":
+        return "Lab"
+
+    if (
+        event_name_data
+        and (activity_type := event_name_data[0].activity_type) is not None
+    ):
+        return activity_type.display
+
+    return None
+
+
+def _build_summary(
+    name: str,
+    module_name: str | None,
+    activity: str | None,
+    group_name: str | None,
+) -> tuple[str, str]:
+    """Build the short and long summaries for an event."""
+    if module_name:
+        name = re.sub(SEMESTER_CODE, "", module_name)
+
+    details: list[str] = []
+    if activity and group_name:
+        details.append(f"({activity}, Group {group_name})")
+    elif activity:
+        details.append(f"({activity})")
+    elif group_name:
+        details.append(f"(Group {group_name})")
+
+    summary_long = utils.title_case(
+        (name + (f" {details[0]}" if details else "")).strip()
+    )
+    summary_short = utils.title_case(name)
+    if group_name:
+        summary_short = f"{summary_short} (Group {group_name})".strip()
+
+    return summary_short, summary_long
+
+
+def _build_locations(locations: list[Location], event_type: str) -> tuple[str, str]:
+    """Build the short and long location strings for an event."""
+    if not locations:
+        return event_type, event_type
+
+    # dict[(campus, building) | None, list[Location]]  # noqa: ERA001
+    grouped: dict[tuple[str, str] | None, list[Location]] = collections.defaultdict(
+        list
+    )
+    for loc in locations:
+        key = None if loc.original is not None else (loc.campus, loc.building)
+        grouped[key].append(loc)
+
+    locations_long: list[str] = []
+    locations_short: list[str] = []
+    for key, locs in grouped.items():
+        if key is None:
+            unparsed = [loc.original for loc in locs]
+            assert utils.is_str_list(unparsed)
+            location_string = ", ".join(unparsed)
+            locations_long.append(location_string)
+            locations_short.append(location_string)
+            continue
+
+        campus, building = key
+        building_name = BUILDINGS[campus].get(building, "[unknown]")
+        campus_name = CAMPUSES[campus]
+        sorted_locs = sorted(
+            locs, key=lambda loc: (FLOOR_ORDER.index(loc.floor), loc.room)
+        )
+        codes = ", ".join(f"{loc.building}{loc.floor}{loc.room}" for loc in sorted_locs)
+        locations_long.append(f"{codes} ({building_name}, {campus_name})")
+        locations_short.append(codes)
+
+    return ", ".join(locations_short), ", ".join(locations_long)
+
+
+def _build_description(
+    event_name_data: list[EventNameData],
+    event_type: str,
+    description: str | None,
+    activity: str | None,
+) -> str:
+    """Build the description string for an event."""
+    if event_name_data and event_name_data[0].delivery_type is not None:
+        event_type = event_name_data[0].delivery_type.display
+
+    if event_type.lower().strip() == "booking":
+        return f"{description}, {event_type}" if description else event_type
+
+    return f"{activity}, {event_type}" if activity else event_type
 
 
 class Location(msgspec.Struct):
@@ -710,8 +775,8 @@ class Location(msgspec.Struct):
     def from_str(cls, location: str) -> list[Location]:
         locations: list[str] = []
 
-        for loc in location.split(","):
-            loc = loc.strip()  # noqa: PLW2901
+        for raw in location.split(","):
+            loc = raw.strip()
             if "&" in loc:
                 campus, rooms = loc.split(".")
                 rooms = [r.strip() for r in rooms.split("&")]

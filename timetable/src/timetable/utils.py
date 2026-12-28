@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import collections
-import datetime
+import datetime as dt
+import functools
 import logging
 import re
 import typing
 from uuid import UUID
 
-from src import __version__, models
+from timetable import __version__, models
 
 if typing.TYPE_CHECKING:
-    from src import api as api_
+    from timetable import api as api_
 
 
 logger = logging.getLogger(__name__)
@@ -25,25 +26,30 @@ SPLIT_ON_WHITESPACE = re.compile(r"\s+")
 SPLIT_ON_HYPHENS = re.compile(r"-")
 
 
-def parse_weeks(weeks: str) -> list[int]:
-    """Parse a weeks string into a list of week numbers."""
-    groups = [w.strip() for w in weeks.split(",")]
+def is_str_list(val: list[typing.Any]) -> typing.TypeGuard[list[str]]:
+    """Determines whether all objects in the list are strings."""
+    return all(isinstance(x, str) for x in val)
 
+
+@functools.lru_cache(maxsize=4096)
+def parse_weeks(weeks: str) -> tuple[int, ...]:
+    """Parse a weeks string into a tuple of week numbers."""
     final: list[int] = []
 
-    for w in groups:
-        w = w.split("-")  # noqa: PLW2901
+    for group in weeks.split(","):
+        parts = group.strip().split("-")
 
-        if len(w) == 1:
-            final.append(int(w[0]))
-        elif len(w) == 2:
-            final.extend(list(range(int(w[0]), int(w[1]) + 1)))
+        if len(parts) == 1:
+            final.append(int(parts[0]))
+        elif len(parts) == 2:
+            final.extend(range(int(parts[0]), int(parts[1]) + 1))
 
-    return final
+    # tuple so cached callers can't mutate the shared object
+    return tuple(final)
 
 
 # TODO: this might need to include summer dates for those modules?
-def default_year_start_end_dates() -> tuple[datetime.datetime, datetime.datetime]:
+def default_year_start_end_dates() -> tuple[dt.datetime, dt.datetime]:
     """Get default start and end dates for the academic year.
 
     * Default start date: Aug 1
@@ -54,23 +60,22 @@ def default_year_start_end_dates() -> tuple[datetime.datetime, datetime.datetime
     tuple[datetime.datetime, datetime.datetime]
         The start and end dates.
     """
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = dt.datetime.now(dt.timezone.utc)
     start_year = now.year if now.month >= 8 else now.year - 1
     end_year = now.year + 1 if now.month >= 8 else now.year
-    start = datetime.datetime(start_year, 8, 1, tzinfo=datetime.timezone.utc)
-    end = datetime.datetime(end_year, 5, 1, tzinfo=datetime.timezone.utc)
+    start = dt.datetime(start_year, 8, 1, tzinfo=dt.timezone.utc)
+    end = dt.datetime(end_year, 5, 1, tzinfo=dt.timezone.utc)
     return (start, end)
 
 
-# TODO: rename to something that makes sense
-def calc_start_end_range(
-    start: datetime.datetime | None = None, end: datetime.datetime | None = None
-) -> tuple[datetime.datetime, datetime.datetime]:
+def resolve_date_range(
+    start: dt.datetime | None = None, end: dt.datetime | None = None
+) -> tuple[dt.datetime, dt.datetime]:
+    """Resolve start/end datetimes for a query, defaulting to the academic year."""
     start_default, end_default = default_year_start_end_dates()
-    start = (start or start_default).astimezone(datetime.UTC)
-    end = (end or end_default).astimezone(datetime.UTC)
+    start = (start or start_default).astimezone(dt.UTC)
+    end = (end or end_default).astimezone(dt.UTC)
 
-    # TODO: is this warning necessary?
     if not (start_default <= start <= end_default) or not (
         start_default <= end <= end_default
     ):
@@ -78,7 +83,6 @@ def calc_start_end_range(
             f"{start} and {end} datetimes not within the current academic year range"
         )
 
-    # TODO: set end to start + 1 week if end before start
     if start > end:
         raise ValueError("Start datetime cannot be later than end datetime")
 
@@ -136,8 +140,8 @@ async def resolve_to_category_items(
 
 async def gather_events(
     group_identities: dict[models.CategoryType, list[UUID]],
-    start_date: datetime.datetime | None,
-    end_date: datetime.datetime | None,
+    start_date: dt.datetime | None,
+    end_date: dt.datetime | None,
     api: api_.API,
 ) -> list[models.Event]:
     timetables_to_fetch: dict[models.CategoryType, list[UUID]] = (
@@ -145,17 +149,23 @@ async def gather_events(
     )
     events: list[models.Event] = []
 
+    start: dt.datetime | None = None
+    end: dt.datetime | None = None
+    if start_date is not None or end_date is not None:
+        start, end = resolve_date_range(start_date, end_date)
+
     for group, identities in group_identities.items():
-        for identity in identities:
-            # timetable is cached
-            timetable = await api.get_category_item_timetable(
-                identity, start=start_date, end=end_date
-            )
-            if timetable:
-                events.extend(timetable.events)
+        timetables = await api.get_category_item_timetables(identities)
+        for identity, timetable in zip(identities, timetables, strict=True):
+            if timetable is None:
+                timetables_to_fetch[group].append(identity)
                 continue
 
-            timetables_to_fetch[group].append(identity)
+            if start is not None and end is not None:
+                timetable.events = [
+                    event for event in timetable.events if start <= event.start <= end
+                ]
+            events.extend(timetable.events)
 
     for group, identities in timetables_to_fetch.items():
         timetables = await api.fetch_category_items_timetables(
@@ -172,6 +182,7 @@ async def gather_events(
 
 # Converted to python and modified from
 # https://github.com/HubSpot/humanize/blob/master/src/humanize.js#L439-L475
+@functools.lru_cache(maxsize=4096)
 def title_case(text: str) -> str:
     def do_title_case(
         _text: str, hyphenated: bool = False, first_or_last: bool = True
@@ -210,45 +221,79 @@ def title_case(text: str) -> str:
     return do_title_case(text)
 
 
+ICS_TEXT_CACHE_SIZE = 16384
+"""Maximum number of distinct ics content values memoised by ``_format_ics_text``."""
+
+
+@functools.lru_cache(maxsize=ICS_TEXT_CACHE_SIZE)
+def _format_ics_text(text: str) -> str:
+    """Format text for ics format."""
+    return (
+        text.replace(r"\N", "\n")
+        .replace("\\", "\\\\")
+        .replace(";", r"\;")
+        .replace(",", r"\,")
+        .replace("\r\n", r"\n")
+        .replace("\n", r"\n")
+    )
+
+
+def _format_ics_datetime(value: dt.datetime) -> str:
+    """Format a datetime for ics format. This assumes the datetime is in UTC."""
+    return (
+        f"{value.year:04d}{value.month:02d}{value.day:02d}"
+        f"T{value.hour:02d}{value.minute:02d}{value.second:02d}Z"
+    )
+
+
+def _fold_ics_line(line: str) -> str:
+    """Fold a content line to RFC 5545 section 3.1 (75 octets, CRLF + space)."""
+    if len(line) <= 75 and line.isascii():
+        return line
+    encoded = line.encode("utf-8")
+    if len(encoded) <= 75:
+        return line
+    pieces: list[str] = []
+    start = 0
+    while start < len(encoded):
+        end = min(start + (75 if not pieces else 74), len(encoded))
+        while end < len(encoded) and (encoded[end] & 0xC0) == 0x80:
+            end -= 1
+        pieces.append(encoded[start:end].decode("utf-8"))
+        start = end
+    return "\r\n ".join(pieces)
+
+
 def to_ics_file(events: list[models.Event]) -> bytes:
-    def format_datetime(dt: datetime.datetime) -> str:
-        """Format datetime for ics format. This assumes the datetime is in UTC."""
-        return dt.strftime("%Y%m%dT%H%M%SZ")
-
-    def format_text(text: str) -> str:
-        """Format text for ics format."""
-        return (
-            text.replace(r"\N", "\n")
-            .replace("\\", "\\\\")
-            .replace(";", r"\;")
-            .replace(",", r"\,")
-            .replace("\r\n", r"\n")
-            .replace("\n", r"\n")
-        )
-
     parts: list[str] = [
-        "BEGIN:VCALENDAR\n",
-        "VERSION:2.0\n",
-        "METHOD:PUBLISH\n",
-        f"PRODID:-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN\n",
-        f"DTSTAMP:{format_datetime(datetime.datetime.now(datetime.timezone.utc))}\n",
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "METHOD:PUBLISH",
+        f"PRODID:-//timetable.redbrick.dcu.ie//TimetableSync {__version__}//EN",
+        f"DTSTAMP:{_format_ics_datetime(dt.datetime.now(dt.timezone.utc))}",
     ]
 
+    append = parts.append
     for item in events:
-        parts.append(
-            "BEGIN:VEVENT\n"
-            f"UID:{item.identity}\n"
-            f"DTSTAMP:{format_datetime(item.last_modified)}\n"
-            f"LAST-MODIFIED:{format_datetime(item.last_modified)}\n"
-            f"DTSTART:{format_datetime(item.start)}\n"
-            f"DTEND:{format_datetime(item.end)}\n"
-            f"SUMMARY:{format_text(item.extras.summary_long)}\n"
-            f"DESCRIPTION:{format_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}\n"
-            f"LOCATION:{format_text(item.extras.location_long)}\n"
-            "CLASS:PUBLIC\n"
-            "END:VEVENT\n"
+        last_modified = _format_ics_datetime(item.last_modified)
+        append("BEGIN:VEVENT")
+        append(f"UID:{item.identity}")
+        append(f"DTSTAMP:{last_modified}")
+        append(f"LAST-MODIFIED:{last_modified}")
+        append(f"DTSTART:{_format_ics_datetime(item.start)}")
+        append(f"DTEND:{_format_ics_datetime(item.end)}")
+        append(_fold_ics_line(f"SUMMARY:{_format_ics_text(item.extras.summary_long)}"))
+        append(
+            _fold_ics_line(
+                f"DESCRIPTION:{_format_ics_text(f'Details: {item.description or "[unknown]"}\nStaff: {item.staff_member or "[unknown]"}')}"
+            )
         )
+        append(
+            _fold_ics_line(f"LOCATION:{_format_ics_text(item.extras.location_long)}")
+        )
+        append("CLASS:PUBLIC")
+        append("END:VEVENT")
 
-    parts.append("END:VCALENDAR\n")
+    append("END:VCALENDAR")
 
-    return "".join(parts).encode("utf-8")
+    return ("\r\n".join(parts) + "\r\n").encode("utf-8")
