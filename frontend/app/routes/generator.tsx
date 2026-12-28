@@ -1,19 +1,17 @@
 import type { Route } from "./+types/generator";
 import { Button, Container, Stack, Title } from "@mantine/core";
-import { useEffect, useMemo, useState } from "react";
 import { IconX } from "@tabler/icons-react";
+import { useMemo, useState } from "react";
 import SearchSelect from "~/components/SearchSelect";
 import UrlBlock from "~/components/UrlBlock";
+import CategorySelects from "~/components/CategorySelects";
 import {
     emptySelections,
-    searchCategoryItems,
     searchSocieties,
-    TIMETABLE_CATEGORIES,
-    type CategoryId,
+    selectionsToParams,
     type Option,
     type Selections,
 } from "~/lib/api";
-import { buildApiUrl } from "~/lib/urls";
 
 export function meta(_args: Route.MetaArgs) {
     return [
@@ -22,46 +20,34 @@ export function meta(_args: Route.MetaArgs) {
     ];
 }
 
+/** Absolute URL for an API path, for pasting into external calendar apps —
+ *  only possible on the client, so it renders empty during SSR. */
+function buildApiUrl(path: string, params: URLSearchParams): string {
+    if (typeof window === "undefined") {
+        return "";
+    }
+    const query = params.toString();
+    return `${window.location.protocol}//${window.location.host}${path}${query ? `?${query}` : ""}`;
+}
+
 export default function Generator() {
     const [selections, setSelections] = useState<Selections>(emptySelections);
     const [societyOptions, setSocietyOptions] = useState<readonly Option[]>([]);
 
-    const [urls, setUrls] = useState({ timetable: "", society: "" });
-
-    // The generated URLs are absolute (they're meant to be pasted into external
-    // calendar apps), so they can only be built on the client.
-    useEffect(() => {
-        const timetableParams = new URLSearchParams();
-        for (const { id } of TIMETABLE_CATEGORIES) {
-            for (const { value } of selections[id]) {
-                timetableParams.append(id, value);
-            }
-        }
-
+    const urls = useMemo(() => {
         const societyParams = new URLSearchParams();
         for (const { value } of societyOptions) {
             societyParams.append("society", value);
         }
-
-        setUrls({
-            timetable: buildApiUrl("/api/v3/timetable/events", timetableParams),
+        return {
+            timetable: buildApiUrl("/api/v3/timetable/events", selectionsToParams(selections)),
             society: buildApiUrl("/api/v3/rubric/events", societyParams),
-        });
+        };
     }, [selections, societyOptions]);
 
-    // Stable per-category option loaders (SearchSelect re-fetches whenever its
-    // loadOptions reference changes, so these are memoised once).
-    const loadOptions = useMemo(() => {
-        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
-        for (const { id } of TIMETABLE_CATEGORIES) {
-            loaders[id] = (query) => searchCategoryItems(id, query);
-        }
-        return loaders;
-    }, []);
-
     const hasSelections =
-        TIMETABLE_CATEGORIES.some(({ id }) => selections[id].length > 0) ||
-        societyOptions.length > 0;
+        selections.course.length > 0 || selections.module.length > 0 ||
+        selections.location.length > 0 || societyOptions.length > 0;
 
     return (
         <Container size="sm">
@@ -70,21 +56,10 @@ export default function Generator() {
             </Title>
 
             <Stack gap="md" mb="md">
-                {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                    <SearchSelect
-                        key={id}
-                        name={`select-${id}`}
-                        label={label}
-                        placeholder={`Choose ${id}s...`}
-                        searchNoun={id}
-                        loadOptions={loadOptions[id]}
-                        value={selections[id]}
-                        onChange={(options) =>
-                            setSelections((prev) => ({ ...prev, [id]: options }))
-                        }
-                        closeOnSelect
-                    />
-                ))}
+                <CategorySelects
+                    selections={selections}
+                    onChange={(id, options) => setSelections((prev) => ({ ...prev, [id]: options }))}
+                />
                 {hasSelections && (
                     <Button
                         variant="subtle"
