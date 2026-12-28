@@ -1,0 +1,78 @@
+[project]
+name = "rubric"
+description = "API wrapper for Rubric"
+version = "0.1.0"
+license = "MIT"
+authors = [{ name = "nova" }]
+requires-python = ">=3.15"
+dependencies = [
+    "aiohttp>=3.14.5",
+    "msgspec>=0.23.0",
+    "valkey-glide>=2.7.0",
+]
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.414",
+    "ruff>=0.17.8",
+    "uv>=0.14.0",
+]
+nox = [
+    "nox>=2026.12.24",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.ruff]
+include = ["src/**/*.py", "noxfile.py"]
+target-version = "py315"
+
+[tool.ruff.format]
+docstring-code-format = true
+line-ending = "lf"
+
+[tool.ruff.lint]
+select = [
+    "F", # Pyflakes
+    "E", # Error (pycodestyle)
+    "W", # Warning (pycodestyle)
+    "I", # isort
+    "N", # pep8-naming
+    "ANN", # flake8-annotations
+    "ASYNC", # flake8-async
+    "A", # flake8-builtins
+    "COM", # flake8-commas
+    "C4", # flake8-comprehensions
+    "DTZ", # flake8-datetimez
+    "ICN", # flake8-import-conventions
+    "Q", # flake8-quotes
+    "RET", # flake8-return
+    "SIM", # flake8-simplify
+    "TID", # flake8-tidy-imports
+    "TC", # flake8-type-checking
+    "ARG", # flake8-unused-arguments
+    "ERA", # eradicate
+    "PL", # Pylint
+    "PERF", # Perflint
+    "RUF", # Ruff-specific rules
+]
+ignore = [
+    "E501", # line-too-long
+    "PLR2004", # magic-value-comparison
+    "PLR0913", # too-many-arguments
+    "COM812", # missing-trailing-comma
+    "ANN401", # any-type
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.uv]
+required-version = "~=0.10"
+default-groups = ["dev", "nox"]
+
+[tool.pyright]
+pythonVersion = "3.15"
+typeCheckingMode = "strict"
