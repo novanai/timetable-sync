@@ -41,6 +41,8 @@ services:
         condition: service_healthy
     environment:
       - PORT=${FRONTEND_PORT}
+      # Public site URL used for og:url social-meta tags; unset → tags omitted.
+      - OG_URL=${OG_URL}
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:${FRONTEND_PORT}/"]
 
