@@ -1,0 +1,56 @@
+name: lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint-python:
+    name: lint-python (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [backend, timetable, rubric, bot]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Format check (ruff)
+        working-directory: ${{ matrix.module }}
+        run: uv run nox --session format_check
+
+      - name: Type check (pyright)
+        working-directory: ${{ matrix.module }}
+        run: uv run nox --session pyright
+
+  lint-frontend:
+    name: lint-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint (eslint)
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type check (tsc)
+        working-directory: frontend
+        run: npm run typecheck
