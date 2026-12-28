@@ -1,10 +1,13 @@
+import os
+
 import nox
 from nox import options
 
-SCRIPT_PATHS = ["src", "noxfile.py"]
+PROJECT_PATH = os.path.join(".", "src")
+SCRIPT_PATHS = [PROJECT_PATH, "noxfile.py"]
 
 options.default_venv_backend = "uv"
-options.sessions = ["format_fix", "format_check", "pyright"]
+options.sessions = ["format_fix", "pyright"]
 
 
 @nox.session()
@@ -23,5 +26,5 @@ def format_check(session: nox.Session) -> None:
 
 @nox.session()
 def pyright(session: nox.Session) -> None:
-    session.run_install("uv", "sync", "-q", "--only-dev", "--active")
+    session.run_install("uv", "sync", "-q", "--dev", "--group", "nox", "--active")
     session.run("uv", "run", "--active", "pyright", *SCRIPT_PATHS)
