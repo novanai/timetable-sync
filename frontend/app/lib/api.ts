@@ -50,7 +50,13 @@ export async function searchSocieties(query: string): Promise<Option[]> {
 }
 
 type TimetableEventResource = {
-    extras?: { summary?: string; description?: string; location?: string; location_long?: string };
+    extras?: {
+        summary?: string;
+        description?: string;
+        location?: string;
+        location_long?: string;
+        event_name_data?: { activity_type?: string }[];
+    };
     start?: string;
     end?: string;
     staff_member?: string;
