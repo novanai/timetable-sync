@@ -17,6 +17,8 @@ export function meta(_args: Route.MetaArgs) {
     return [
         { title: "Timetable URL Generator | TimetableSync" },
         { name: "description", content: "Generate your timetable URL." },
+        { property: "og:title", content: "Timetable URL Generator | TimetableSync" },
+        { property: "og:description", content: "Generate your timetable URL." },
     ];
 }
 

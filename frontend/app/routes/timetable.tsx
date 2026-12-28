@@ -1,5 +1,5 @@
 import type { Route } from "./+types/timetable";
-import { Button, Container, Divider, Group, Loader, Modal, Stack, Text } from "@mantine/core";
+import { Button, Container, Divider, Group, Loader, Modal, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useLocalStorage, useMediaQuery } from "@mantine/hooks";
 import { DayView, WeekView, type ScheduleEventData, type ScheduleViewLevel } from "@mantine/schedule";
 import {
@@ -18,7 +18,14 @@ import {
     IconX,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import {
+    Fragment,
+    useEffect,
+    useState,
+    type ComponentPropsWithoutRef,
+    type CSSProperties,
+    type ReactNode,
+} from "react";
 import { useSearchParams } from "react-router";
 import CategorySelects from "~/components/CategorySelects";
 import {
@@ -159,10 +166,29 @@ function renderEventBody(isWeek: boolean) {
     };
 }
 
+/** Accessible name for an event block: full title plus the time range. The
+ *  block's visible text already forms its accessible name (the line clamping is
+ *  purely visual), so this only standardises the format for screen readers. */
+function renderEventWithAriaLabel(
+    event: ScheduleEventData,
+    props: ComponentPropsWithoutRef<"button"> & { children: ReactNode }
+) {
+    const start = dayjs(event.start);
+    const end = dayjs(event.end);
+    return (
+        <UnstyledButton
+            {...props}
+            aria-label={`${event.title}, ${start.format("HH:mm")}-${end.format("HH:mm")}`}
+        />
+    );
+}
+
 export function meta(_args: Route.MetaArgs) {
     return [
         { title: "Timetable Viewer | TimetableSync" },
         { name: "description", content: "View your timetable." },
+        { property: "og:title", content: "Timetable Viewer | TimetableSync" },
+        { property: "og:description", content: "View your timetable." },
     ];
 }
 
@@ -301,6 +327,7 @@ export default function Timetable() {
                 withAllDaySlot={false}
                 onEventClick={handleEventClick}
                 renderEventBody={renderEventBody(false)}
+                renderEvent={renderEventWithAriaLabel}
             />
         ) : (
             <WeekView
@@ -313,6 +340,7 @@ export default function Timetable() {
                 highlightToday
                 onEventClick={handleEventClick}
                 renderEventBody={renderEventBody(true)}
+                renderEvent={renderEventWithAriaLabel}
             />
         );
 
