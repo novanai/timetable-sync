@@ -1,331 +1,488 @@
 import type { Route } from "./+types/timetable";
-import { useState, useEffect, useMemo } from "react";
-import { useSearchParams, useLocation } from "react-router";
-import AsyncSelect from 'react-select/async';
-import { Tab, Tabs, TabList, TabPanel } from 'react-tabs';
-import { Calendar, Views, momentLocalizer } from "react-big-calendar";
-import type { Event, View } from "react-big-calendar";
-import moment from "moment";
+import { Button, Container, Divider, Group, Loader, Modal, Stack, Text, UnstyledButton } from "@mantine/core";
+import { useLocalStorage, useMediaQuery } from "@mantine/hooks";
+import { DayView, WeekView, type ScheduleEventData, type ScheduleViewLevel } from "@mantine/schedule";
+import {
+    IconCalendarWeek,
+    IconClock,
+    IconFileText,
+    IconFlask,
+    IconMapPin,
+    IconMessageCircle,
+    IconPencil,
+    IconPresentation,
+    IconTools,
+    IconUser,
+    IconUsers,
+    IconUsersGroup,
+    IconX,
+} from "@tabler/icons-react";
+import dayjs from "dayjs";
+import {
+    Fragment,
+    useEffect,
+    useState,
+    type ComponentPropsWithoutRef,
+    type CSSProperties,
+    type ReactNode,
+} from "react";
+import { useSearchParams } from "react-router";
+import CategorySelects from "~/components/CategorySelects";
+import {
+    emptySelections,
+    fetchCalendarEvents,
+    fetchCategoryItemLabel,
+    selectionsToParams,
+    TIMETABLE_CATEGORIES,
+    type CategoryId,
+    type Option,
+    type Selections,
+} from "~/lib/api";
+import {
+    activityTypeOf,
+    formatWeeks,
+    parseScheduleEvents,
+    type TimetableScheduleEvent,
+} from "~/lib/calendar";
 
-import ColorHashModule from "color-hash";
-const ColorHash = ColorHashModule.default || ColorHashModule;
+/** Per-activity-type icon and label, keyed by the raw enum letter from
+ *  `timetable.models.ActivityType` (P/L/T/W/S/E). */
+const ACTIVITY_TYPE_META: Record<string, { icon: typeof IconX; label: string }> = {
+    P: { icon: IconFlask, label: "Practical" },
+    L: { icon: IconPresentation, label: "Lecture" },
+    T: { icon: IconUsersGroup, label: "Tutorial" },
+    W: { icon: IconTools, label: "Workshop" },
+    S: { icon: IconMessageCircle, label: "Seminar" },
+    E: { icon: IconPencil, label: "Examination" },
+};
 
-var colorHash = new ColorHash({ lightness: [0.6, 0.7, 0.8], saturation: [0.4, 0.5, 0.6] });
+/** Style for the dimmed metadata lines (time range, location) inside an event block. */
+const DIMMED_EVENT_LINE_STYLE: CSSProperties = {
+    display: "block",
+    fontSize: "0.6875rem",
+    lineHeight: 1,
+    opacity: 0.7,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    flexShrink: 0,
+};
 
-moment.updateLocale('en-GB', {
-    week: {
-        dow: 1,
-        doy: 4,
-    }
-})
+// Layout constants for event blocks. The metadata layout is fixed at 2 / 1 / 1:
+// the title line-clamps to at most TITLE_MAX_LINES lines, and time and location
+// are each a single line (the location ellipsises when the column is too narrow;
+// its full text stays available via the hover tooltip and the details modal).
+// The smallest block (1 hour = 64px slot, 62px clip box after the library's 1px
+// root padding) fits 2×16px title lines + 2×11px meta lines = 54px with room to
+// spare, so nothing ever clips. The title gets an explicit 16px line height
+// (1.33em) so descenders (p, q, y) fit their line boxes even with fallback
+// fonts, and title and meta lines are flex-shrink: 0 so the browser can't
+// squeeze them.
+const EVENT_FONT_PX = 12;
+const TITLE_LINE_HEIGHT_PX = 16;
+const TITLE_MAX_LINES = 2;
 
-const localizer = momentLocalizer(moment);
+/** A labelled row in the event-details modal (icon + "Label: value"). */
+function DetailRow({
+    icon: Icon,
+    label,
+    children,
+}: {
+    icon: typeof IconX;
+    label: string;
+    children: ReactNode;
+}) {
+    return (
+        <Group gap="sm" align="flex-start" wrap="nowrap">
+            <Icon size={16} style={{ marginTop: 3, flexShrink: 0 }} />
+            <Text size="sm">
+                <b>{label}:</b> {children}
+            </Text>
+        </Group>
+    );
+}
 
-export function meta({ }: Route.MetaArgs) {
+/** Body rendered inside each calendar event block: the title, then the time and
+ *  location lines (flex column, full height). The layout is fixed at 2 / 1 / 1 —
+ *  the title line-clamps to at most TITLE_MAX_LINES lines, and time and location
+ *  are each a single line, so every block shows the same metadata shape and the
+ *  smallest one still fits it all (see the layout constants above).
+ *  `isWeek` also picks the location field: the short
+ *  room code in the narrow week-view columns vs. the full name in day view.
+ *  The block's background is a light tint of the event hue, whose matching
+ *  "light-color" text can be too close to it in light mode — so use the
+ *  theme's plain text colour instead. */
+function renderEventBody(isWeek: boolean) {
+    return (event: ScheduleEventData) => {
+        const timetableEvent = event as TimetableScheduleEvent;
+        const extras = timetableEvent.payload?.resource.extras;
+        const activity = activityTypeOf(timetableEvent);
+        const activityMeta = activity ? ACTIVITY_TYPE_META[activity] : undefined;
+        const location = isWeek ? extras?.location : extras?.location_long;
+        const start = dayjs(event.start);
+        const timeRange = `${start.format("HH:mm")}-${dayjs(event.end).format("HH:mm")}`;
+
+        return (
+            <span
+                style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    height: "100%",
+                    color: "var(--mantine-color-text)",
+                }}
+            >
+                <span
+                    style={{
+                        display: "-webkit-box",
+                        WebkitLineClamp: TITLE_MAX_LINES,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                        whiteSpace: "normal",
+                        wordBreak: "break-word",
+                        lineHeight: TITLE_LINE_HEIGHT_PX / EVENT_FONT_PX,
+                        flexShrink: 0,
+                    }}
+                >
+                    {activityMeta && (
+                        <activityMeta.icon
+                            size={11}
+                            style={{ verticalAlign: "-1px", marginRight: 2 }}
+                        />
+                    )}
+                    {event.title}
+                </span>
+                <span style={DIMMED_EVENT_LINE_STYLE}>{timeRange}</span>
+                {location && (
+                    // One line by design: the layout truncates locations rather
+                    // than letting them wrap, keeping every block's metadata at
+                    // exactly two lines. The full text stays available via the
+                    // hover tooltip and the details modal.
+                    <span style={DIMMED_EVENT_LINE_STYLE} title={location}>
+                        {location}
+                    </span>
+                )}
+            </span>
+        );
+    };
+}
+
+/** Accessible name for an event block: full title plus the time range. The
+ *  block's visible text already forms its accessible name (the line clamping is
+ *  purely visual), so this only standardises the format for screen readers. */
+function renderEventWithAriaLabel(
+    event: ScheduleEventData,
+    props: ComponentPropsWithoutRef<"button"> & { children: ReactNode }
+) {
+    const start = dayjs(event.start);
+    const end = dayjs(event.end);
+    return (
+        <UnstyledButton
+            {...props}
+            aria-label={`${event.title}, ${start.format("HH:mm")}-${end.format("HH:mm")}`}
+        />
+    );
+}
+
+export function meta(_args: Route.MetaArgs) {
     return [
         { title: "Timetable Viewer | TimetableSync" },
         { name: "description", content: "View your timetable." },
+        { property: "og:title", content: "Timetable Viewer | TimetableSync" },
+        { property: "og:description", content: "View your timetable." },
     ];
 }
 
-const select_colours = {
-    primary: "var(--color-primary)",  // border active
-    // primary75: "",
-    // primary50: "",
-    primary25: "var(--color-base-300)",  // active select option background
-    danger: "var(--color-error-content)",  // remove option 'X'
-    dangerLight: "var(--color-error)",  // remove option 'X' background
-    neutral0: "var(--color-base-100)",  // select menu background
-    // neutral5: "",
-    neutral10: "var(--color-base-300)",  // selected option background
-    neutral20: "oklch(from var(--color-neutral-content) l c h / 0.25)",  // border, inner arrow
-    // neutral30: "",  // border hover
-    // neutral40: "",  // "no options" text
-    neutral50: "var(--color-base-content)",  // text
-    neutral60: "oklch(from var(--color-neutral-content) l c h / 0.25)",  // arrow active
-    // neutral70: "",
-    neutral80: "var(--color-base-content)",  // cursor, input text
-    // neutral90: "",
-}
+export default function Timetable() {
+    const [searchParams, setSearchParams] = useSearchParams();
 
-type Option = {
-    label: string;
-    value: string;
-}
+    // Seed selections from the URL so deep links render without a flash.
+    const [selections, setSelections] = useState<Selections>(() => {
+        const initial = emptySelections();
+        for (const { id } of TIMETABLE_CATEGORIES) {
+            initial[id] = searchParams.getAll(id).map((value) => ({ label: value, value }));
+        }
+        return initial;
+    });
 
-type SelectConfig = {
-    id: string;
-    value: readonly Option[];
-    setValue: React.Dispatch<React.SetStateAction<readonly Option[]>>;
-};
+    const [events, setEvents] = useState<TimetableScheduleEvent[]>([]);
+    const [selectedEvent, setSelectedEvent] = useState<TimetableScheduleEvent | null>(null);
+    const [loadingEvents, setLoadingEvents] = useState(false);
+    const [eventsFailed, setEventsFailed] = useState(false);
+    // The date currently shown by the schedule views, as `YYYY-MM-DD`, seeded
+    // from the URL (`?date=...`) so reloads and shared links restore it.
+    const [date, setDate] = useState(() => {
+        const param = searchParams.get("date");
+        const parsed = param ? dayjs(param) : null;
+        return parsed?.isValid() ? parsed.format("YYYY-MM-DD") : dayjs().format("YYYY-MM-DD");
+    });
+    // View level chosen via the day/week buttons in the view header; persisted
+    // so the choice survives reloads. `null` means "follow the screen size"
+    // (day on mobile, week otherwise).
+    const [viewLevel, setViewLevel] = useLocalStorage<ScheduleViewLevel | null>({
+        key: "schedule-view",
+        defaultValue: null,
+    });
 
-const createLoadOptions = (category_type: string) => {
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    // Show a single day on small screens and a full week on larger ones.
+    const isMobile = useMediaQuery("(max-width: 48em)");
 
-    return (inputValue: string, callback: (options: Option[]) => void) => {
-        if (!inputValue) {
-            callback([]);
+    // Resolve display names for deep-linked selections (labels start as raw ids).
+    useEffect(() => {
+        for (const { id } of TIMETABLE_CATEGORIES) {
+            const ids = searchParams.getAll(id);
+            if (ids.length === 0) continue;
+
+            Promise.all(ids.map((value) => fetchCategoryItemLabel(id, value))).then((options) => {
+                setSelections((prev) => ({ ...prev, [id]: options }));
+            });
+        }
+        // Only on mount: the URL is the source of truth at this point.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // Keep the URL in sync with the selections and the viewed date…
+    useEffect(() => {
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                for (const { id } of TIMETABLE_CATEGORIES) {
+                    next.delete(id);
+                }
+                for (const [key, value] of selectionsToParams(selections)) {
+                    next.append(key, value);
+                }
+                next.set("date", date);
+                return next;
+            },
+            // `preventScrollReset` stops <ScrollRestoration /> from jumping the
+            // window to the top on every URL update (e.g. changing the week).
+            { replace: true, preventScrollReset: true }
+        );
+    }, [selections, date, setSearchParams]);
+
+    // …and fetch events whenever the selections change.
+    useEffect(() => {
+        const hasSelections = TIMETABLE_CATEGORIES.some(({ id }) => selections[id].length > 0);
+        if (!hasSelections) {
+            setEvents([]);
+            setEventsFailed(false);
+            setLoadingEvents(false);
             return;
         }
 
-        if (timeoutId) {
-            clearTimeout(timeoutId);
-        }
-
-        timeoutId = setTimeout(async () => {
-            try {
-                const res = await fetch(
-                    `/api/v3/timetable/category/${category_type}/items?query=${inputValue}`
-                );
-                const data = await res.json();
-
-                callback(
-                    data.map((item: any) => ({
-                        label: item.name,
-                        value: item.identity,
-                    }))
-                );
-            } catch (e) {
-                callback([]);
-            }
-        }, 300);
-    };
-};
-
-const noOptionsMessage = (categoryType: string) => ({ inputValue }: { inputValue: string }) => {
-    if (!inputValue) {
-        return `Search for a ${categoryType}...`;
-    }
-
-    return `No ${categoryType} matching '${inputValue}'`;
-};
-
-function parseCalendarJSON(data: any[]): Event[] {
-    return data.map(event => ({
-        title: event.extras.summary,
-        start: new Date(event.start),
-        end: new Date(event.end),
-        allDay: false,
-
-        resource: event,
-    }));
-}
-
-function formatWeeks(weeks: number[]): string {
-    if (weeks.length === 0) return "";
-
-    const ranges: string[] = [];
-
-    let start = weeks[0];
-    let end = weeks[0];
-
-    for (let i = 1; i < weeks.length; i++) {
-        const current = weeks[i];
-
-        if (current === end + 1) {
-            end = current;
-        } else {
-            ranges.push(start === end ? `${start}` : `${start}-${end}`);
-            start = end = current;
-        }
-    }
-
-    ranges.push(start === end ? `${start}` : `${start}-${end}`);
-
-    return ranges.join(", ");
-}
-
-export default function Timetable() {
-    const [events, setEvents] = useState<Event[]>([]);
-    const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-
-    const [courseOptions, setCourseOptions] = useState<readonly Option[]>([]);
-    const [moduleOptions, setModuleOptions] = useState<readonly Option[]>([]);
-    const [locationOptions, setLocationOptions] = useState<readonly Option[]>([]);
-
-    const [searchParams, setSearchParams] = useSearchParams();
-
-    const [view, setView] = useState<View>(Views.WEEK);
-
-    const selects: Array<SelectConfig> = [
-        { id: "course", value: courseOptions, setValue: setCourseOptions },
-        { id: "module", value: moduleOptions, setValue: setModuleOptions },
-        { id: "location", value: locationOptions, setValue: setLocationOptions },
-    ]
-
-    const handleEventClick = (event: Event) => {
-        setSelectedEvent(event);
-    };
-
-    const closeModal = () => {
-        setSelectedEvent(null);
-    };
-
-    const location = useLocation();
-
-    async function fetchCalendar() {
-        selects.map(({ id, value }) => {
-            // clear search params, set new ones
-            searchParams.delete(id);
-
-            value.map(({ value }) => {
-                searchParams.append(id, value);
+        let cancelled = false;
+        setLoadingEvents(true);
+        setEventsFailed(false);
+        fetchCalendarEvents(selections)
+            .then((data) => {
+                if (cancelled) return;
+                setEvents(parseScheduleEvents(data));
+                setLoadingEvents(false);
             })
-        })
+            .catch((err) => {
+                console.error("Failed to load timetable events", err);
+                if (!cancelled) {
+                    setEvents([]);
+                    setEventsFailed(true);
+                    setLoadingEvents(false);
+                }
+            });
 
-        setSearchParams(searchParams);
-
-        if (!courseOptions.length && !moduleOptions.length && !locationOptions.length) {
-            return []
+        return () => {
+            cancelled = true;
         };
+    }, [selections]);
 
-        const res = await fetch(
-            `/api/v3/timetable/events?${searchParams.toString()}&extra_details=all`,
-            {
-                headers: { "media-type": "application/json" },
-            }
+    const updateSelection = (id: CategoryId, options: readonly Option[]) =>
+        setSelections((prev) => ({ ...prev, [id]: options }));
+
+    // The schedule views hand back their generic event type; ours just carries
+    // the raw API payload, so cast once at the boundary.
+    const handleEventClick = (event: ScheduleEventData) =>
+        setSelectedEvent(event as TimetableScheduleEvent);
+
+    // The view level to render: the user's choice if they clicked one of the
+    // day/week/month/year buttons, otherwise day on mobile and week otherwise.
+    const view = viewLevel ?? (isMobile ? "day" : "week");
+
+    // Props shared by every schedule view.
+    const viewProps = {
+        date,
+        onDateChange: setDate,
+        events,
+        onViewChange: setViewLevel,
+    };
+
+    // Only offer day and week views; month/year are not useful for a timetable.
+    const viewSelectProps = { views: ["day", "week"] as const satisfies readonly ScheduleViewLevel[] };
+
+    const scheduleView =
+        view === "day" ? (
+            <DayView
+                {...viewProps}
+                viewSelectProps={viewSelectProps}
+                startTime="08:00:00"
+                endTime="19:00:00"
+                startScrollTime="08:00:00"
+                withAllDaySlot={false}
+                onEventClick={handleEventClick}
+                renderEventBody={renderEventBody(false)}
+                renderEvent={renderEventWithAriaLabel}
+            />
+        ) : (
+            <WeekView
+                {...viewProps}
+                viewSelectProps={viewSelectProps}
+                startTime="08:00:00"
+                endTime="19:00:00"
+                startScrollTime="08:00:00"
+                withAllDaySlots={false}
+                highlightToday
+                onEventClick={handleEventClick}
+                renderEventBody={renderEventBody(true)}
+                renderEvent={renderEventWithAriaLabel}
+            />
         );
-        return await res.json();
-    }
 
-    useEffect(() => {
-        setView(window.innerWidth > 768 ? Views.WEEK : Views.DAY);
-    }, []);
+    const hasSelections = TIMETABLE_CATEGORIES.some(({ id }) => selections[id].length > 0);
 
-    useEffect(() => {
-        const loadSelectedOptions = async () => {
-            const params = new URLSearchParams(location.search);
+    // The selected event's palette colour, used to tint the modal like its
+    // calendar block (colour bar + header wash via CSS variables).
+    const eventColorName = selectedEvent?.color;
+    const colorVar = (shade: "filled" | "light") =>
+        eventColorName ? `var(--mantine-color-${eventColorName}-${shade})` : undefined;
+    // Same tint formula as `timetableVariantColorsResolver` (see themes.ts and
+    // the `--tt-event-tint` knob in app.css), so the modal header wash matches
+    // the calendar block's background in both colour schemes.
+    const eventTint = eventColorName
+        ? `color-mix(in srgb, ${colorVar("filled")} var(--tt-event-tint), transparent)`
+        : undefined;
 
-            for (const item of selects) {
-                const values = params.getAll(item.id)
-                if (!values) return;
+    // Activity-type icon/label for the modal's Type row, if the event name parsed.
+    const selectedActivityMeta = selectedEvent
+        ? ACTIVITY_TYPE_META[activityTypeOf(selectedEvent) ?? ""]
+        : undefined;
 
-                item.setValue(await Promise.all(values.map(async (value) => {
-                    const res = await fetch(
-                        `/api/v3/timetable/category/${item.id}/items/${value}`
-                    )
-                    const data = await res.json()
-                    return { label: data["name"], value: value };
-                })))
-            }
-        };
-
-        loadSelectedOptions();
-    }, []);
-
-    useEffect(() => {
-        const loadEvents = async () => {
-            const data = await fetchCalendar();
-            setEvents(parseCalendarJSON(data));
-        };
-
-        loadEvents();
-    }, [courseOptions, moduleOptions, locationOptions]);
+    // The modal's detail rows, data-driven: build them, drop the empty ones,
+    // and render each with a divider between.
+    type ModalRow = { icon: typeof IconX; label: string; value: ReactNode };
+    const resource = selectedEvent?.payload?.resource;
+    const extras = resource?.extras;
+    const modalRows: ModalRow[] = selectedEvent
+        ? (
+            [
+                selectedActivityMeta && {
+                  icon: selectedActivityMeta.icon,
+                  label: "Type",
+                  value: selectedActivityMeta.label,
+              },
+              resource?.group_name && {
+                  icon: IconUsers,
+                  label: "Group",
+                  value: resource.group_name,
+              },
+              {
+                  icon: IconClock,
+                  label: "Time",
+                  value: (
+                      <>
+                          {dayjs(selectedEvent.start).format("HH:mm")}-
+                          {dayjs(selectedEvent.end).format("HH:mm")}{" "}
+                          {dayjs(selectedEvent.start).format("ddd, D MMM YYYY")}
+                      </>
+                  ),
+              },
+              extras?.location_long && { icon: IconMapPin, label: "Location", value: extras.location_long },
+              extras?.description && {
+                  icon: IconFileText,
+                  label: "Details",
+                  value: extras.description,
+              },
+              resource?.staff_member && {
+                  icon: IconUser,
+                  label: "Staff",
+                  value: resource.staff_member,
+              },
+              resource?.weeks && {
+                  icon: IconCalendarWeek,
+                  label: "Weeks",
+                  value: formatWeeks(resource.weeks),
+              },
+            ] as (ModalRow | false | undefined)[]
+            ).filter((row): row is ModalRow => row != null)
+        : [];
 
     return (
-        <>
-            <main>
-                <div className="mx-4 md:mx-16 lg:mx-32">
-                    <Tabs className="mb-4">
-                        <TabList>
-                            <Tab>Courses</Tab>
-                            <Tab>Modules</Tab>
-                            <Tab>Locations</Tab>
-                        </TabList>
-
-                        {selects.map(({ id, value, setValue }) => {
-                            const loadOptions = useMemo(
-                                () => createLoadOptions(id),
-                                [id]
-                            );
-
-                            return (
-                                <TabPanel key={id}>
-                                    <AsyncSelect
-                                        isMulti
-                                        name={`select-${id}`}
-                                        cacheOptions
-                                        loadOptions={loadOptions}
-                                        value={value}
-                                        onChange={setValue}
-                                        placeholder={`Choose ${id}...`}
-                                        noOptionsMessage={noOptionsMessage(id)}
-                                        styles={{
-                                            menuPortal: (base) => ({ ...base, zIndex: 9999 }),
-                                        }}
-                                        theme={(theme) => ({
-                                            ...theme,
-                                            colors: {
-                                                ...theme.colors,
-                                                ...select_colours,
-                                            },
-                                        })}
-                                    />
-                                </TabPanel>
-                            )
-                        })}
-                    </Tabs>
-                </div>
-
-                <Calendar
-                    localizer={localizer}
-                    defaultDate={new Date()}
-                    view={view}
-                    views={[Views.WEEK, Views.DAY]}
-                    onView={setView}
-                    min={new Date(0, 0, 0, 8, 0)}
-                    max={new Date(0, 0, 0, 19, 0)}
-                    style={{ height: "960px" }}
-                    step={60}
-                    timeslots={1}
-                    events={events}
-                    onSelectEvent={handleEventClick}
-                    eventPropGetter={(event) => {
-                        const backgroundColor = colorHash.hex((event.title as string).split(" ")[0]);
-
-                        return {
-                            style: {
-                                backgroundColor,
-                            },
-                        };
-                    }}
-                    components={{
-                        event: ({ event }) => (
-                            <div>
-                                <p><b>{event.title}</b></p>
-                                <p>📄 {event.resource.extras.description}</p>
-                                <p>📍 {event.resource.extras.location}</p>
-                            </div>
-                        )
-                    }}
-                />
-            </main>
-
-            {selectedEvent && (
-                <dialog className="modal modal-open duration-200 motion-reduce:duration-0">
-                    <div className="modal-box">
-                        <button
-                            className="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"
-                            onClick={closeModal}
+        <Container size="md">
+            <Stack gap="md" mb="md">
+                <CategorySelects selections={selections} onChange={updateSelection} />
+                {hasSelections && (
+                    <Group gap="sm" wrap="nowrap">
+                        <Button
+                            variant="subtle"
+                            color="red"
+                            size="compact-sm"
+                            leftSection={<IconX size={14} />}
+                            onClick={() => setSelections(emptySelections)}
                         >
-                            ✕
-                        </button>
+                            Clear all
+                        </Button>
+                        {loadingEvents && (
+                            <>
+                                <Loader size="xs" />
+                                <Text size="sm" c="dimmed">
+                                    Loading timetable…
+                                </Text>
+                            </>
+                        )}
+                    </Group>
+                )}
+            </Stack>
 
-                        <h3 className="text-lg font-bold mb-2">{selectedEvent.title}</h3>
-                        <p>
-                            🕑 <b>Time:</b> {selectedEvent.start && localizer.format(selectedEvent.start, "HH:mm")}-{selectedEvent.end && localizer.format(selectedEvent.end, "HH:mm")} • {selectedEvent.start && localizer.format(selectedEvent.start, "dddd, D MMMM YYYY")}
-                        </p>
-                        <p>📄 <b>Details:</b> {selectedEvent.resource.extras.description}</p>
-                        <p>📍 <b>Location:</b> {selectedEvent.resource.extras.location_long}</p>
-                        {selectedEvent.resource.staff_member && (<p>🧑‍🏫 <b>Staff:</b> {selectedEvent.resource.staff_member}</p>)}
-                        {selectedEvent.resource.weeks && (<p>🗓️ <b>Weeks:</b> {formatWeeks(selectedEvent.resource.weeks)}</p>)}
-                    </div>
-
-                    <form method="dialog" className="modal-backdrop">
-                        <button onClick={closeModal} className="cursor-default"></button>
-                    </form>
-                </dialog>
+            {eventsFailed && (
+                <Text c="red" mb="md">
+                    Failed to load your timetable — try again.
+                </Text>
             )}
-        </>
+            {!hasSelections && !loadingEvents && (
+                <Text c="dimmed" mb="md">
+                    Select a course, module, or location above to see your timetable.
+                </Text>
+            )}
+
+            <div style={{ marginTop: "1rem" }}>{scheduleView}</div>
+
+            <Modal
+                opened={selectedEvent !== null}
+                onClose={() => setSelectedEvent(null)}
+                title={selectedEvent?.title}
+                centered
+                styles={{
+                    // Colour bar tying the modal to its calendar block, plus a
+                    // subtle wash of the event colour behind the header.
+                    content: eventColorName
+                        ? { borderInlineStart: `4px solid ${colorVar("filled")}` }
+                        : undefined,
+                    header: eventColorName
+                        ? { backgroundColor: eventTint }
+                        : undefined,
+                }}
+            >
+                {selectedEvent && (
+                    // Extra top padding: the header (title) sits flush against
+                    // the first detail row otherwise.
+                    <Stack gap="xs" pt="md">
+                        {modalRows.map((row, index) => (
+                            <Fragment key={row.label}>
+                                {index > 0 && <Divider />}
+                                <DetailRow icon={row.icon} label={row.label}>
+                                    {row.value}
+                                </DetailRow>
+                            </Fragment>
+                        ))}
+                    </Stack>
+                )}
+            </Modal>
+        </Container>
     );
 }

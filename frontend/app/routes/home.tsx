@@ -1,63 +1,68 @@
 import type { Route } from "./+types/home";
+import { Anchor, Container, Title } from "@mantine/core";
 import { Link } from "react-router";
 
-export function meta({ }: Route.MetaArgs) {
+export function meta(_args: Route.MetaArgs) {
   return [
     { title: "TimetableSync" },
     { name: "description", content: "A better way to view your timetable, with the ability to integrate with 3rd party services." },
+    { property: "og:title", content: "TimetableSync" },
+    { property: "og:description", content: "A better way to view your timetable, with the ability to integrate with 3rd party services." },
   ];
 }
 
+const listStyle = { marginLeft: "1.25rem", marginBottom: "0.75rem" } as const;
+
 export default function Home() {
   return (
-    <div className="mx-4 md:mx-16 lg:mx-32 text-ellipsis overflow-hidden">
-      <h1 className="text-primary text-2xl font-semibold mb-2">
+    <Container size="sm" style={{ overflowWrap: "anywhere" }}>
+      <Title order={2} mb="xs">
         Add to Google Calendar
-      </h1>
-      <ol className="list-decimal ml-5 mb-3">
+      </Title>
+      <ol style={listStyle}>
         <li>
-          On your computer, open <Link to="https://calendar.google.com/" className="link link-hover link-secondary">Google Calendar</Link>
+          On your computer, open <Anchor href="https://calendar.google.com/" target="_blank" rel="noopener noreferrer">Google Calendar</Anchor>
         </li>
         <li>Go to Settings &gt; Add Calendar &gt; From URL</li>
         <li>
-          Enter the calendar's address, which you can <Link to="/generator" className="link link-hover link-secondary">generate here</Link>
+          Enter the calendar's address, which you can <Anchor component={Link} to="/generator">generate here</Anchor>
         </li>
       </ol>
-      <p className="mb-3">To make sure you calendar syncs on mobile devices:</p>
-      <ul className="list-disc ml-8">
+      <p>To make sure you calendar syncs on mobile devices:</p>
+      <ul style={listStyle}>
         <li>
           On Android devices: open Google Calendar, go to settings, select the calendar and enable the "Sync" option
         </li>
         <li>
-          On Apple devices: go to <Link to="https://calendar.google.com/calendar/syncselect" className="link link-hover link-secondary">
-            https://calendar.google.com/calendar/syncselect</Link>, select the calendar(s) you want to sync, and then save
+          On Apple devices: go to <Anchor href="https://calendar.google.com/calendar/syncselect" target="_blank" rel="noopener noreferrer">
+            https://calendar.google.com/calendar/syncselect</Anchor>, select the calendar(s) you want to sync, and then save
         </li>
       </ul>
       <br />
 
-      <h1 className="text-primary text-2xl font-semibold mb-2">
+      <Title order={2} mb="xs">
         Add to Apple Calendar
-      </h1>
-      <ol className="list-decimal ml-5 mb-3">
+      </Title>
+      <ol style={listStyle}>
         <li>On your Apple device, open the Calendar app</li>
         <li>
           Go to Calendars &gt; Add Calendar &gt; Add Subscription Calendar
         </li>
         <li>
-          Enter the calendar's address, which you can <Link to="/generator" className="link link-hover link-secondary">generate here</Link>,
+          Enter the calendar's address, which you can <Anchor component={Link} to="/generator">generate here</Anchor>,
           and then click "Subscribe"
         </li>
       </ol>
       <br />
 
-      <h1 className="text-primary text-2xl font-semibold mb-2">
+      <Title order={2} mb="xs">
         Download an iCal file
-      </h1>
+      </Title>
       <p>
         If you want to download an iCal file, just go to the calendar's address,
-        which you can <Link to="/generator" className="link link-hover link-secondary">generate here</Link>,
+        which you can <Anchor component={Link} to="/generator">generate here</Anchor>,
         and download the generated iCal file when prompted.
       </p>
-    </div>
+    </Container>
   );
 }

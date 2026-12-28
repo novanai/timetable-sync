@@ -1,178 +1,104 @@
 import type { Route } from "./+types/generator";
-import { useState, useEffect, useMemo } from "react";
-import AsyncSelect from 'react-select/async';
-import { Tab, Tabs, TabList, TabPanel } from 'react-tabs';
-import { FaClipboard } from "react-icons/fa";
+import { Button, Container, Stack, Title } from "@mantine/core";
+import { IconX } from "@tabler/icons-react";
+import { useMemo, useState } from "react";
+import SearchSelect from "~/components/SearchSelect";
+import UrlBlock from "~/components/UrlBlock";
+import CategorySelects from "~/components/CategorySelects";
+import {
+    emptySelections,
+    searchSocieties,
+    selectionsToParams,
+    type Option,
+    type Selections,
+} from "~/lib/api";
 
-export function meta({ }: Route.MetaArgs) {
+export function meta(_args: Route.MetaArgs) {
     return [
         { title: "Timetable URL Generator | TimetableSync" },
         { name: "description", content: "Generate your timetable URL." },
+        { property: "og:title", content: "Timetable URL Generator | TimetableSync" },
+        { property: "og:description", content: "Generate your timetable URL." },
     ];
 }
 
-const select_colours = {
-    primary: "var(--color-primary)",  // border active
-    // primary75: "",
-    // primary50: "",
-    primary25: "var(--color-base-300)",  // active select option background
-    danger: "var(--color-error-content)",  // remove option 'X'
-    dangerLight: "var(--color-error)",  // remove option 'X' background
-    neutral0: "var(--color-base-100)",  // select menu background
-    // neutral5: "",
-    neutral10: "var(--color-base-300)",  // selected option background
-    neutral20: "oklch(from var(--color-neutral-content) l c h / 0.25)",  // border, inner arrow
-    // neutral30: "",  // border hover
-    // neutral40: "",  // "no options" text
-    neutral50: "var(--color-base-content)",  // text
-    neutral60: "oklch(from var(--color-neutral-content) l c h / 0.25)",  // arrow active
-    // neutral70: "",
-    neutral80: "var(--color-base-content)",  // cursor, input text
-    // neutral90: "",
-}
-
-type Option = {
-    label: string;
-    value: string;
-}
-
-type SelectConfig = {
-    id: string;
-    value: readonly Option[];
-    setValue: React.Dispatch<React.SetStateAction<readonly Option[]>>;
-};
-
-const createLoadOptions = (group_type: string, category_type: string) => {
-    let timeoutId: ReturnType<typeof setTimeout> | null = null;
-
-    return (inputValue: string, callback: (options: Option[]) => void) => {
-        if (!inputValue) {
-            callback([]);
-            return;
-        }
-
-        if (timeoutId) {
-            clearTimeout(timeoutId);
-        }
-
-        timeoutId = setTimeout(async () => {
-            try {
-                const res = await fetch(
-                    `/api/v3/${group_type}/category/${category_type}/items?query=${inputValue}`
-                );
-                const data = await res.json();
-
-                callback(
-                    data.map((item: any) => ({
-                        label: item.name,
-                        value: item.identity ?? item.id,
-                    }))
-                );
-            } catch (e) {
-                callback([]);
-            }
-        }, 300);
-    };
-};
-
-const noOptionsMessage = (categoryType: string) => ({ inputValue }: { inputValue: string }) => {
-    if (!inputValue) {
-        return `Search for a ${categoryType}...`;
+/** Absolute URL for an API path, for pasting into external calendar apps —
+ *  only possible on the client, so it renders empty during SSR. */
+function buildApiUrl(path: string, params: URLSearchParams): string {
+    if (typeof window === "undefined") {
+        return "";
     }
+    const query = params.toString();
+    return `${window.location.protocol}//${window.location.host}${path}${query ? `?${query}` : ""}`;
+}
 
-    return `No ${categoryType} matching '${inputValue}'`;
-};
+export default function Generator() {
+    const [selections, setSelections] = useState<Selections>(emptySelections);
+    const [societyOptions, setSocietyOptions] = useState<readonly Option[]>([]);
 
-export default function Timetable() {
-    const [courseOptions, setCourseOptions] = useState<readonly Option[]>([]);
-    const [moduleOptions, setModuleOptions] = useState<readonly Option[]>([]);
-    const [locationOptions, setLocationOptions] = useState<readonly Option[]>([]);
-
-    const [timetableURL, setTimetableURL] = useState<string>("");
-    const [timetableCopied, setTimetableCopied] = useState<boolean>(false);
-
-    const timetable_selects: Array<SelectConfig> = [
-        { id: "course", value: courseOptions, setValue: setCourseOptions },
-        { id: "module", value: moduleOptions, setValue: setModuleOptions },
-        { id: "location", value: locationOptions, setValue: setLocationOptions },
-    ]
-
-    useEffect(() => {
-        const params = new URLSearchParams();
-
-        timetable_selects.map(({ id, value }) => {
-            value.map(({ value }) => {
-                params.append(id, value);
-            })
-        })
-
-        setTimetableURL(`${window.location.protocol}//${window.location.hostname}/api/v3/timetable/events?${params.toString()}`)
-    }, [courseOptions, moduleOptions, locationOptions]);
-
-    const handleCopy = async (elementId: string, setValue: React.Dispatch<React.SetStateAction<boolean>>) => {
-        const el = document.getElementById(elementId);
-        if (!el) return;
-
-        try {
-            await navigator.clipboard.writeText(el.innerText);
-            setValue(true);
-            setTimeout(() => setValue(false), 2000);
-        } catch (err) {
-            console.error("Copy failed", err);
+    const urls = useMemo(() => {
+        const societyParams = new URLSearchParams();
+        for (const { value } of societyOptions) {
+            societyParams.append("society", value);
         }
-    };
+        return {
+            timetable: buildApiUrl("/api/v3/timetable/events", selectionsToParams(selections)),
+            society: buildApiUrl("/api/v3/rubric/events", societyParams),
+        };
+    }, [selections, societyOptions]);
+
+    const hasSelections =
+        selections.course.length > 0 || selections.module.length > 0 ||
+        selections.location.length > 0 || societyOptions.length > 0;
 
     return (
-        <div className="mx-4 md:mx-16 lg:mx-32">
-            <h1 className="text-2xl font-bold mb-2">Timetable</h1>
-            <Tabs className="mb-4">
-                <TabList>
-                    {/* TODO: should be a map from selects */}
-                    <Tab>Courses</Tab>
-                    <Tab>Modules</Tab>
-                    <Tab>Locations</Tab>
-                </TabList>
+        <Container size="sm">
+            <Title order={2} mb="xs">
+                Timetable
+            </Title>
 
-                {timetable_selects.map(({ id, value, setValue }) => {
-                    const loadOptions = useMemo(
-                        () => createLoadOptions("timetable", id),
-                        [id]
-                    );
-                    return (
-                        <TabPanel key={id}>
-                            <AsyncSelect
-                                isMulti
-                                name={`select-${id}`}
-                                cacheOptions
-                                loadOptions={loadOptions}
-                                value={value}
-                                onChange={setValue}
-                                placeholder={`Choose ${id}...`}
-                                noOptionsMessage={noOptionsMessage(id)}
-                                styles={{
-                                    menuPortal: (base) => ({ ...base, zIndex: 9999 }),
-                                }}
-                                theme={(theme) => ({
-                                    ...theme,
-                                    colors: {
-                                        ...theme.colors,
-                                        ...select_colours,
-                                    },
-                                })}
-                            />
-                        </TabPanel>
-                    )
-                })}
-            </Tabs>
-            <button
-                className={`btn btn-sm mb-2 ${timetableCopied ? "btn-success" : "btn-primary"}`}
-                onClick={() => handleCopy("timetable-url", setTimetableCopied)}
-            >
-                <span className="inline-flex items-center gap-1"><FaClipboard size={16} /> {timetableCopied ? "Copied!" : "Copy URL"}</span>
-            </button>
-            <div id="timetable-url" className="mb-8">
-                {timetableURL}
-            </div>
-        </div>
+            <Stack gap="md" mb="md">
+                <CategorySelects
+                    selections={selections}
+                    onChange={(id, options) => setSelections((prev) => ({ ...prev, [id]: options }))}
+                />
+                {hasSelections && (
+                    <Button
+                        variant="subtle"
+                        color="red"
+                        size="compact-sm"
+                        style={{ alignSelf: "flex-start" }}
+                        leftSection={<IconX size={14} />}
+                        onClick={() => {
+                            setSelections(emptySelections);
+                            setSocietyOptions([]);
+                        }}
+                    >
+                        Clear all
+                    </Button>
+                )}
+            </Stack>
+
+            <UrlBlock url={urls.timetable} />
+
+            <Title order={2} mb="xs">
+                Clubs &amp; Societies
+            </Title>
+
+            <Stack gap="md" mb="md">
+                <SearchSelect
+                    name="select-society"
+                    label="Club / Society"
+                    placeholder="Choose a society..."
+                    searchNoun="society"
+                    loadOptions={searchSocieties}
+                    value={societyOptions}
+                    onChange={setSocietyOptions}
+                    closeOnSelect
+                />
+            </Stack>
+
+            <UrlBlock url={urls.society} />
+        </Container>
     );
 }
