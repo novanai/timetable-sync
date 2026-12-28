@@ -47,8 +47,8 @@ services:
   bot:
     container_name: timetable-sync-bot
     build:
-      context: ./bot
-      dockerfile: ./Dockerfile
+      context: .
+      dockerfile: bot/Dockerfile
     restart: unless-stopped
     depends_on:
       valkey:
@@ -64,7 +64,6 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
       - POSTGRES_HOST=${POSTGRES_HOST}
       - POSTGRES_PORT=${POSTGRES_PORT}
-      - CNS_ADDRESS=${CNS_ADDRESS}
 
   valkey:
     container_name: timetable-sync-valkey

@@ -1,6 +1,6 @@
-import arc
 from timetable import api as api_
 from timetable import models
+lazy import arc
 
 CATEGORY_TYPES: dict[str, models.CategoryType] = {
     "course": models.CategoryType.PROGRAMMES_OF_STUDY,

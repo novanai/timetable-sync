@@ -1,55 +1,25 @@
-import datetime
-import enum
-import itertools
+import datetime as dt
 
 import arc
 import hikari
 import human_readable
-import parsedatetime
 from timetable import api as api_
-from timetable import models, utils
+from timetable import models
+from timetable import utils as timetable_utils
+lazy import parsedatetime
 
 from src import autocomplete
-from src.database import Database
+from src import utils as utils_
+lazy from src.database import Database
 
 plugin = arc.GatewayPlugin("timetable")
-
-
-class TimePeriod(enum.Enum):
-    NONE = 0
-    DATE = 1
-    TIME = 2
-    DATETIME = 3
 
 
 @plugin.inject_dependencies
 def str_to_datetime(
     text: str, include_day: bool = False, parser: parsedatetime.Calendar = arc.inject()
-) -> tuple[str, datetime.datetime] | None:
-    time, result = parser.parseDT(text)
-    assert isinstance(time, datetime.datetime)
-
-    if isinstance(result, parsedatetime.pdtContext):
-        result = result.dateTimeFlag
-
-    time_period = TimePeriod(result)
-
-    if time_period is TimePeriod.NONE:
-        return None
-
-    if time_period is TimePeriod.DATE:
-        name = time.strftime("%A %d %b %Y")
-        time = time.replace(hour=0, minute=0, second=0, microsecond=0)
-        if include_day:
-            time += datetime.timedelta(days=1)
-    else:
-        name = time.strftime("%H:%M %A %d %b %Y")
-
-    relative = human_readable.day(time.date(), formatting="")
-    if relative:
-        name += f" ({relative})"
-
-    return name, time
+) -> tuple[str, dt.datetime] | None:
+    return utils_.str_to_datetime(parser, text, include_day)
 
 
 async def datetime_autocomplete(
@@ -108,7 +78,7 @@ async def timetable_cmd(
     range_: arc.Option[
         str | None,
         arc.StrParams(
-            "The time range of events to fetch (default 'day').",
+            "The time range of events to fetch (defaults to your preference).",
             name="range",
             choices=["day", "week"],
         ),
@@ -118,12 +88,12 @@ async def timetable_cmd(
 ) -> None:
     if start:
         try:
-            start_date = datetime.datetime.fromisoformat(start)
+            start_date = dt.datetime.fromisoformat(start)
         except ValueError:
             date = str_to_datetime(start)
             start_date = date[1] if date else None
     else:
-        start_date = datetime.datetime.now(datetime.timezone.utc).replace(
+        start_date = dt.datetime.now(dt.UTC).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
 
@@ -131,23 +101,26 @@ async def timetable_cmd(
         await ctx.respond("Invalid start time.", flags=hikari.MessageFlag.EPHEMERAL)
         return
 
-    if end:
+    if range_ is None and end is None:
+        async with db.acquire() as conn:
+            range_row = await conn.fetchrow(
+                "SELECT range_type FROM default_ranges WHERE user_id = $1", ctx.user.id
+            )
+        if range_row:
+            range_ = range_row["range_type"]
+
+    if range_ == "week":
+        start_date = start_date - dt.timedelta(days=start_date.weekday())
+        end_date = start_date + dt.timedelta(weeks=1)
+    elif end:
         try:
-            end_date = datetime.datetime.fromisoformat(end)
+            end_date = dt.datetime.fromisoformat(end)
         except ValueError:
             date = str_to_datetime(end, include_day=True)
             end_date = date[1] if date else None
-    elif start and range_ and range_ == "week":
-        end_date = start_date + datetime.timedelta(weeks=1)
-    elif not start and range_ and range_ == "week":
-        now = datetime.datetime.now(datetime.timezone.utc)
-        start_date = datetime.datetime(
-            now.year, now.month, now.day - now.weekday(), tzinfo=datetime.UTC
-        )
-        end_date = start_date + datetime.timedelta(weeks=1)
     else:
         range_ = "day"
-        end_date = start_date + datetime.timedelta(days=1)
+        end_date = start_date + dt.timedelta(days=1)
 
     if end_date is None:
         await ctx.respond("Invalid end time.", flags=hikari.MessageFlag.EPHEMERAL)
@@ -169,7 +142,7 @@ async def timetable_cmd(
                 "SELECT module_id FROM default_modules WHERE user_id = $1", ctx.user.id
             )
 
-        items = await utils.resolve_to_category_items(
+        items = await timetable_utils.resolve_to_category_items(
             {
                 models.CategoryType.PROGRAMMES_OF_STUDY: [course_record["course_id"]]
                 if course_record
@@ -179,7 +152,7 @@ async def timetable_cmd(
             api,
         )
     else:
-        items = await utils.resolve_to_category_items(
+        items = await timetable_utils.resolve_to_category_items(
             {
                 models.CategoryType.PROGRAMMES_OF_STUDY: [course] if course else [],
                 models.CategoryType.MODULES: [module] if module else [],
@@ -193,26 +166,16 @@ async def timetable_cmd(
         for group, group_items in items.items()
     }
 
-    events = await utils.gather_events(identities, start_date, end_date, api)
+    events = await timetable_utils.gather_events(identities, start_date, end_date, api)
 
-    if not events:
-        if range_ == "week" or range_ is None:
-            range_text = f"<t:{int(start_date.timestamp())}:D> to <t:{int(end_date.timestamp())}:D>"
-        else:
-            assert range_ == "day"
-            range_text = f"<t:{int(start_date.timestamp())}:D>"
-
-        await ctx.respond(
-            f"No events for {range_text}.", flags=hikari.MessageFlag.EPHEMERAL
-        )
-        return
-
-    await ctx.respond(embed=format_events(items, events))
+    await ctx.respond(embed=format_events(items, events, start_date, end_date))
 
 
 def format_events(
     items: dict[models.CategoryType, list[models.BasicCategoryItem]],
     events: list[models.Event],
+    start_date: dt.datetime,
+    end_date: dt.datetime,
 ) -> hikari.Embed:
     descriptions = {
         group: [item.name for item in group_items]
@@ -230,20 +193,69 @@ def format_events(
                 f"**{title}:** {', '.join(descriptions[group])}",
             )
 
-    embed = hikari.Embed(description="\n".join(descriptions_list))
+    events_by_date: dict[dt.date, list[models.Event]] = {}
+    for event in events:
+        events_by_date.setdefault(event.start.date(), []).append(event)
 
-    for date, events_ in itertools.groupby(
-        sorted(events, key=lambda e: e.start),
-        key=lambda e: e.start.date(),
-    ):
-        formatted_events = [
-            (
-                f"> {e.extras.summary_long}\n> 🕑 <t:{int(e.start.timestamp())}:t>"
-                f"-<t:{int(e.end.timestamp())}:t> 📍 {e.extras.location}"
+    dates: set[dt.date] = set(events_by_date)
+    date = start_date.date()
+    while date < end_date.date():
+        dates.add(date)
+        date += dt.timedelta(days=1)
+
+    sorted_dates = sorted(dates)
+    now = dt.datetime.now(dt.UTC)
+
+    embed = hikari.Embed(description="\n\n".join(descriptions_list))
+    for date in sorted_dates:
+        header = date.strftime("%A %d %b")
+        tag = human_readable.day(date, formatting="")
+        if tag:
+            header += f" ({tag})"
+
+        day_events = sorted(events_by_date.get(date, []), key=lambda e: e.start)
+        if not day_events:
+            embed.add_field(header, "*No events*")
+            continue
+
+        entry_lines: list[str] = []
+        for e in day_events:
+            name = e.extras.summary_long
+            time_line = (
+                f"🕒 <t:{int(e.start.timestamp())}:t>-<t:{int(e.end.timestamp())}:t> "
+                f"📍 {e.extras.location}"
             )
-            for e in sorted(events_, key=lambda e: e.start)
-        ]
-        embed.add_field(date.strftime("%A %d %b"), "\n\n".join(formatted_events))
+            if e.end <= now:
+                entry_lines.append(f"~~{name}~~\n~~{time_line}~~")
+            else:
+                if e.start <= now:
+                    name = f"▶️ {name}"
+                entry_lines.append(f"{name}\n{time_line}")
+
+        if date == now.date():
+            past_count = sum(1 for e in day_events if e.end <= now)
+            entry_lines.insert(past_count, f"⬇ <t:{int(now.timestamp())}:t>")
+
+        # Discord fields max out at 1024 characters; split heavy days across
+        # continuation fields rather than truncating events away.
+        field = ""
+        index = 0
+        for entry in entry_lines:
+            chunk = f"{field}\n\n{entry}" if field else entry
+            if len(chunk) > 1024 and field:
+                embed.add_field(
+                    header if index == 0 else f"{header} (cont. {index})", field
+                )
+                index += 1
+                field = entry
+            else:
+                field = chunk
+        if field:
+            embed.add_field(
+                header if index == 0 else f"{header} (cont. {index})", field
+            )
+
+    embed.set_footer(f"{len(events)} event{'' if len(events) == 1 else 's'}")
 
     return embed
 

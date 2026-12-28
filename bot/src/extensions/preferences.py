@@ -8,7 +8,7 @@ import miru
 from timetable import api as api_
 from timetable import models, utils
 
-from src.database import Database
+lazy from src.database import Database
 
 plugin = arc.GatewayPlugin("Preferences")
 
@@ -18,6 +18,7 @@ class InteractionType(enum.Enum):
     COURSE_REMOVE = "cr"
     MODULE_ADD = "ma"
     MODULE_REMOVE = "mr"
+    RANGE_SET = "rs"
 
 
 @plugin.inject_dependencies
@@ -30,6 +31,9 @@ async def build_response(
         )
         modules = await conn.fetch(
             "SELECT module_id FROM default_modules WHERE user_id = $1", user_id
+        )
+        range_row = await conn.fetchrow(
+            "SELECT range_type FROM default_ranges WHERE user_id = $1", user_id
         )
 
     view = miru.View()
@@ -55,6 +59,17 @@ async def build_response(
             label="Add Module",
             custom_id=f"{InteractionType.MODULE_ADD.value}-{user_id}",
             disabled=len(modules) >= 12,
+        )
+    )
+
+    view.add_item(
+        miru.TextSelect(
+            placeholder="Default range",
+            custom_id=f"{InteractionType.RANGE_SET.value}-{user_id}",
+            options=[
+                miru.SelectOption(label="Day", value="day"),
+                miru.SelectOption(label="Week", value="week"),
+            ],
         )
     )
 
@@ -87,11 +102,14 @@ async def build_response(
             f"**Modules:**\n{'\n'.join([f'- {item.name}' for item in items])}"
         )
 
-    embed = hikari.Embed(
-        description="\n".join(embed_description)
-        if embed_description
-        else "No course/modules chosen."
+    if not embed_description:
+        embed_description.append("No course/modules chosen.")
+
+    embed_description.append(
+        f"**Default range:** {(range_row['range_type'] if range_row else 'day').title()}"
     )
+
+    embed = hikari.Embed(description="\n".join(embed_description))
 
     return embed, view
 
@@ -121,9 +139,12 @@ async def on_interaction(
     if not isinstance(inter, (hikari.ComponentInteraction, hikari.ModalInteraction)):
         return
 
-    type_, user_id = inter.custom_id.split("-")
-    type_ = InteractionType(type_)
-    user_id = int(user_id)
+    try:
+        type_, user_id = inter.custom_id.split("-", 1)
+        type_ = InteractionType(type_)
+        user_id = int(user_id)
+    except ValueError:
+        return
 
     if user_id != inter.user.id:
         await inter.create_initial_response(
@@ -188,6 +209,17 @@ async def on_interaction(
                 await conn.executemany(
                     "DELETE FROM default_modules WHERE user_id = $1 AND module_id = $2",
                     [(inter.user.id, value) for value in inter.values],
+                )
+            update_response = True
+
+        elif type_ is InteractionType.RANGE_SET:
+            if not inter.values or inter.values[0] not in ("day", "week"):
+                return
+            async with db.acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO default_ranges (user_id, range_type) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET range_type = $2",
+                    inter.user.id,
+                    inter.values[0],
                 )
             update_response = True
 

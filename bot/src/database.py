@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import typing
 from contextlib import asynccontextmanager
+from importlib import resources
 
 import asyncpg
 
@@ -35,11 +36,15 @@ class Database:
         )
 
         async with self.pool.acquire() as conn:
-            with open("src/build.sql", "r") as f:
-                await conn.execute(f.read())
+            build_sql = (
+                resources.files("src").joinpath("build.sql").read_text(encoding="utf-8")
+            )
+            await conn.execute(build_sql)
 
     @asynccontextmanager
-    async def acquire(self) -> typing.AsyncIterator[asyncpg.Connection[asyncpg.Record]]:
+    async def acquire(
+        self,
+    ) -> typing.AsyncGenerator[asyncpg.Connection[asyncpg.Record], None]:
         con = await self.pool.acquire()
         try:
             yield con  # pyright: ignore[reportReturnType]
