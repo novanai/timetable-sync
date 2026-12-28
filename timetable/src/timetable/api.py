@@ -17,9 +17,7 @@ from tenacity import (
 )
 
 from timetable import __version__, models, utils
-
-if typing.TYPE_CHECKING:
-    from timetable import cache as cache_
+lazy from timetable import cache as cache_
 
 logger = logging.getLogger(__name__)
 
@@ -33,15 +31,19 @@ RETRIABLE_ERRORS = (aiohttp.ClientError, TimeoutError)
 
 
 def log_retry(retry_state: RetryCallState) -> None:
+    """Log an API request failure before tenacity retries it."""
     exception = retry_state.outcome.exception() if retry_state.outcome else None
     logger.warning(f"API request failed, retrying: {exception!r}")
 
 
 def json_serialize(obj: typing.Any) -> str:
+    """Serialize an object to a JSON string."""
     return msgspec.json.encode(obj).decode("utf-8")
 
 
 class API:
+    """API Client."""
+
     def __init__(self, valkey_client: "cache_.ValkeyCache") -> None:
         self._cache = valkey_client
         self._session: aiohttp.ClientSession | None = None
@@ -120,7 +122,7 @@ class API:
             A full or partial course, module or location code to search for.
         cache : bool, default True
             Whether to cache the category.
-        items_type : list[models.CategoryItemT]
+        items_type : type[models.CategoryItemT]
             The item type to return with the category.
 
         Returns
@@ -210,15 +212,15 @@ class API:
         limit : int | None, default None
             The maximum number of category items to include when searching for `query`. If `None` will
             include all matching items. Ignored if no query is provided.
-        items_type : list[models.CategoryItemT]
+        items_type : type[models.CategoryItemT]
             The item type to return with the category.
 
         Returns
         -------
         models.Category
-            If the category was cached and is not outdated.
+            If the category was cached and matches the query.
         None
-            If the category was not cached or is outdated.
+            If the category was not cached.
         """
         category = await self.cache.get_category(category_type, items_type)
         if category is None:
@@ -246,7 +248,7 @@ class API:
         category_items : list[models.CategoryItemT]
             The category items to filter.
         query : str
-            The query to filter for. Checks against the category's name and code.
+            The query to filter for. Checks against the category's name.
         limit : int | None
             The maximum number of category items to include when searching for `query`.
             If `None` will include all matching items.
@@ -285,7 +287,17 @@ class API:
         item_identity : UUID
             The identity of the item.
         cache : bool, default True
-            Whether to cache the timetables.
+            Whether to cache the item.
+
+        Returns
+        -------
+        models.CategoryItem
+            The fetched item.
+
+        Raises
+        ------
+        models.InvalidCodeError
+            If no item with `item_identity` exists.
         """
         if cache is None:
             cache = True
@@ -322,6 +334,13 @@ class API:
         ----------
         item_identity : UUID
             The identity of the item.
+
+        Returns
+        -------
+        models.CategoryItem
+            If the item was cached.
+        None
+            If the item was not cached.
         """
         return await self.cache.get_category_item(item_identity)
 
@@ -341,9 +360,9 @@ class API:
             The type of category to get timetables in.
         item_identities : list[UUID]
             The identities of the items to get timetables for.
-        start : datetime.datetime | None, default Aug 1 of the current academic year
+        start : datetime.datetime | None, default Sept 1 of the current academic year
             The start date/time of the timetable.
-        end : datetime.datetime | None, default May 1 of the current academic year
+        end : datetime.datetime | None, default Aug 31 of the current academic year
             The end date/time of the timetable.
         cache : bool, default True
             Whether to cache the timetables.
@@ -410,17 +429,17 @@ class API:
         ----------
         item_identity : UUID
             The identity of the item to get the timetable for.
-        start : datetime.datetime | None, default Aug 1 of the current academic year
+        start : datetime.datetime | None, default Sept 1 of the current academic year
             The start date/time of the timetable.
-        end : datetime.datetime | None, default May 1 of the current academic year
+        end : datetime.datetime | None, default Aug 31 of the current academic year
             The end date/time of the timetable.
 
         Returns
         -------
         models.CategoryItemTimetable
-            If the timetable was cached and is not outdated.
+            The timetable, if it was cached.
         None
-            If the timetable was not cached or is outdated.
+            If the timetable was not cached.
         """
         timetable = await self.cache.get_category_item_timetable(item_identity)
         if timetable is None:
@@ -437,7 +456,7 @@ class API:
     async def get_category_item_timetables(
         self, item_identities: list[UUID]
     ) -> list[models.CategoryItemTimetable | None]:
-        """Get cached timetables for item_identities in a single round trip.
+        """Get cached timetables for item_identities.
 
         Parameters
         ----------
@@ -448,6 +467,6 @@ class API:
         -------
         list[models.CategoryItemTimetable | None]
             The cached timetables, in the same order as `item_identities`
-            (`None` where the timetable was not cached or is outdated).
+            (`None` where the timetable was not cached).
         """
         return await self.cache.get_category_item_timetables(item_identities)

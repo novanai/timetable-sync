@@ -9,21 +9,9 @@ import typing
 from uuid import UUID
 
 from timetable import __version__, models
-
-if typing.TYPE_CHECKING:
-    from timetable import api as api_
-
+lazy from timetable import api as api_
 
 logger = logging.getLogger(__name__)
-
-
-SMALL_WORDS = re.compile(
-    r"\b(a|an|and|at|but|by|de|en|for|if|in|of|on|or|the|to|via|vs?\.?)\b",
-    re.IGNORECASE,
-)
-INTERNAL_CAPS = re.compile(r"\S+[A-Z]+\S*")
-SPLIT_ON_WHITESPACE = re.compile(r"\s+")
-SPLIT_ON_HYPHENS = re.compile(r"-")
 
 
 def is_str_list(val: list[typing.Any]) -> typing.TypeGuard[list[str]]:
@@ -52,8 +40,8 @@ def parse_weeks(weeks: str) -> tuple[int, ...]:
 def default_year_start_end_dates() -> tuple[dt.datetime, dt.datetime]:
     """Get default start and end dates for the academic year.
 
-    * Default start date: Aug 1
-    * Default end date: May 1
+    * Default start date: Sept 1
+    * Default end date: Aug 31
 
     Returns
     -------
@@ -61,10 +49,9 @@ def default_year_start_end_dates() -> tuple[dt.datetime, dt.datetime]:
         The start and end dates.
     """
     now = dt.datetime.now(dt.timezone.utc)
-    start_year = now.year if now.month >= 8 else now.year - 1
-    end_year = now.year + 1 if now.month >= 8 else now.year
-    start = dt.datetime(start_year, 8, 1, tzinfo=dt.timezone.utc)
-    end = dt.datetime(end_year, 5, 1, tzinfo=dt.timezone.utc)
+    start_year = now.year if now.month >= 9 else now.year - 1
+    start = dt.datetime(start_year, 9, 1, tzinfo=dt.timezone.utc)
+    end = dt.datetime(start_year + 1, 8, 31, tzinfo=dt.timezone.utc)
     return (start, end)
 
 
@@ -93,6 +80,8 @@ async def resolve_to_category_items(
     original_codes: dict[models.CategoryType, list[str]],
     api: api_.API,
 ) -> dict[models.CategoryType, list[models.BasicCategoryItem]]:
+    """Resolve codes to category items, grouped by category type."""
+
     async def resolve_from_uuid(
         category_type: models.CategoryType, item_id: UUID
     ) -> models.BasicCategoryItem:
@@ -144,6 +133,7 @@ async def gather_events(
     end_date: dt.datetime | None,
     api: api_.API,
 ) -> list[models.Event]:
+    """Gather timetable events for the given category item identities."""
     timetables_to_fetch: dict[models.CategoryType, list[UUID]] = (
         collections.defaultdict(list)
     )
@@ -182,8 +172,19 @@ async def gather_events(
 
 # Converted to python and modified from
 # https://github.com/HubSpot/humanize/blob/master/src/humanize.js#L439-L475
+SMALL_WORDS = re.compile(
+    r"\b(a|an|and|at|but|by|de|en|for|if|in|of|on|or|the|to|via|vs?\.?)\b",
+    re.IGNORECASE,
+)
+INTERNAL_CAPS = re.compile(r"\S+[A-Z]+\S*")
+SPLIT_ON_WHITESPACE = re.compile(r"\s+")
+SPLIT_ON_HYPHENS = re.compile(r"-")
+
+
 @functools.lru_cache(maxsize=4096)
 def title_case(text: str) -> str:
+    """Convert a string to title case."""
+
     def do_title_case(
         _text: str, hyphenated: bool = False, first_or_last: bool = True
     ) -> str:
@@ -265,6 +266,7 @@ def _fold_ics_line(line: str) -> str:
 
 
 def to_ics_file(events: list[models.Event]) -> bytes:
+    """Generate an RFC 5545 ICS file from the given events."""
     parts: list[str] = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",

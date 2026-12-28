@@ -21,7 +21,7 @@ CategoryItemT = t.TypeVar("CategoryItemT", bound="BasicCategoryItem")
 _SEMESTER = "0|1,2|2,3|3,1|1|2|3|TM|AY"
 
 EVENT_NAME_CACHE_SIZE = 16384
-"""Maximum number of distinct event names memoised by ``_parse_event_name``."""
+"""Maximum number of distinct event names memoised by `_parse_event_name`."""
 
 LOCATION_REGEX = re.compile(
     r"^((?P<campus>[A-Z]{3})\.)?(?P<building>VB|[A-Z][AC-FH-Z]?)(?P<floor>[BG1-9])(?P<room>[0-9\-A-Za-z ()]+)$"
@@ -94,9 +94,13 @@ EVENT_NAME_SUBSTITUTIONS: dict[str, str] = {
 
 FLOOR_ORDER: t.Final[str] = "BG123456789"
 
-CAMPUSES = {"AHC": "All Hallows", "GLA": "Glasnevin", "SPC": "St Patrick's"}
+CAMPUSES: dict[str, str] = {
+    "AHC": "All Hallows",
+    "GLA": "Glasnevin",
+    "SPC": "St Patrick's",
+}
 
-BUILDINGS = {
+BUILDINGS: dict[str, dict[str, str]] = {
     "GLA": {
         "A": "Albert College",
         "B": "International Academy",
@@ -208,6 +212,7 @@ class DeliveryType(DisplayEnum):
 
     @property
     def display(self) -> str:
+        """Proper format for enum value."""
         return DELIVERY_TYPES[self]
 
 
@@ -240,12 +245,17 @@ class PayloadModel(t.Protocol):
     """Base payload protocol."""
 
     @classmethod
-    def from_payload(cls, payload: dict[str, t.Any]) -> t.Self: ...
+    def from_payload(cls, payload: dict[str, t.Any]) -> t.Self:
+        """Decode an API payload into a model."""
+        ...
 
 
 class FromPayloadsMixin:
+    """Mixin providing `from_payloads` for converting API payloads into models."""
+
     @classmethod
     def from_payloads(cls: type[T], payloads: list[dict[str, t.Any]]) -> list[T]:
+        """Convert a list of API payloads into a list of models."""
         return [cls.from_payload(p) for p in payloads]
 
 
@@ -268,11 +278,15 @@ class Category(msgspec.Struct, t.Generic[CategoryItemT]):
 
 
 class BasicCategoryItem(msgspec.Struct):
+    """A basic category item."""
+
     name: str
     """- For courses, this is the course code.
     - For modules, this is the full module name, including the code, semester and full title.
     - For locations, this is the location's code, which can be parsed by `Location.from_str`
-    ### Examples:
+
+    Examples:
+
     - Courses: `"COMSCI1"`
     - Modules: `"CSC1003[1] Computer Programming I"`
     - Locations: `"GLA.C117 & C122"`
@@ -289,9 +303,11 @@ class CategoryItem(BasicCategoryItem, FromPayloadsMixin, msgspec.Struct):
     - For modules, this is either the full title of the module or `None`.
     - For locations, this is a brief description of the location.
     In the cases of description being `None`, `CategoryItem.name` should be used.
-    ### Examples
+
+    Examples:
+
     - Courses: `"BSc in Computer Science"`
-    - Modules: `"Computer Programming I"` / `None`
+    - Modules: `"Computer Programming I"` or `None`
     - Locations: `"Tiered Lecture Theatre"`
     """
     category_type: CategoryType
@@ -301,7 +317,9 @@ class CategoryItem(BasicCategoryItem, FromPayloadsMixin, msgspec.Struct):
     code: str
     """The course, module or location code(s).
     If this is for a location, it may contain multiple codes separated by a space.
-    ### Examples:
+
+    Examples:
+
     - Courses: `"COMSCI1"`
     - Modules: `"CSC1003[1]"`
     - Locations: `"GLA.C117 GLA.C122"`
@@ -341,7 +359,9 @@ class CategoryItemTimetable(msgspec.Struct):
     """- For courses, this is the course code.
     - For modules, this is the full module name, including the code, semester and full title.
     - For locations, this is the location code.
-    ### Examples
+
+    Examples:
+
     - Courses: `"COMSCI1"`
     - Modules: `"CSC1003[1] Computer Programming I"`
     - Locations: `"GLA.L129"`
@@ -370,9 +390,11 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     """End time of the event."""
     status_identity: UUID
     """This appears to be an identity shared between events of the same activity type and number.
-    ### Examples
-    - L1 (Lecture 1) all share the same identity
-    - T3 (Tutorial 3) all share the same identity (but a different identity to L1)
+
+    Examples:
+
+    - All `"L1"` (Lecture 1) events share one identity
+    - All `"T3"` (Tutorial 3) events share a different identity
     """
     locations: list[Location] | None
     """A list of locations for this event, or `None` if there are no locations
@@ -393,13 +415,17 @@ class Event(FromPayloadsMixin, msgspec.Struct):
     """The last time this event was modified."""
     module_name: str | None
     """The full module name.
-    ### Example
-    CSC1003[1] Computer Programming I
+
+    Examples:
+
+    `"CSC1003[1] Computer Programming I"`
     """
     staff_member: str | None
     """The event's staff member's name.
-    ### Example
-    Blott S
+
+    Examples:
+
+    `"Blott S"`
     """
     weeks: tuple[int, ...] | None
     """Week numbers this event takes place on."""
@@ -473,7 +499,9 @@ class EventNameData(msgspec.Struct):
 
     module_codes: list[str]
     """A list of module codes this event is for.
-    ### Example
+
+    Examples:
+
     `["PS114", "PS114A"]`
     """
     semester: Semester
@@ -577,7 +605,7 @@ def _parse_event_name(data: str) -> list[EventNameData]:
                 semesters.append(ms.group("semester"))
 
             assert (
-                len(set(semesters)) <= 1
+                len(set(semesters)) == 1
             )  # semesters should contain a single unique value
             semester = get_semester(semesters[0])
 
@@ -632,6 +660,7 @@ class ExtraEventData(msgspec.Struct):
         group_name: str | None,
         locations: list[Location],
     ) -> t.Self:
+        """Build extra event data from a parsed event name and event details."""
         event_name_data = EventNameData.from_str(name)
         activity = _get_activity(description, event_name_data)
 
@@ -752,20 +781,16 @@ class Location(msgspec.Struct):
     """A location."""
 
     campus: str
-    """The campus code.
-    ### Allowed Values
-    `"GLA"`, `"SPC"`, `"AHC"`
-    """
+    """The campus code. Allowed values: `"GLA"`, `"SPC"`, `"AHC"`."""
     building: str
     """The building code.
-    ### Examples
+
+    Examples:
+
     `"L"`, `"SA"`
     """
     floor: str
-    """The floor code.
-    ### Allowed Values
-    `"B"` - Basement, `"G"` - Ground Floor, `number > 0` - Floor Number
-    """
+    """The floor code. Allowed values: `"B"` (Basement), `"G"` (Ground Floor), `number > 0` (Floor Number)."""
     room: str
     """The room code. Not guaranteed to be just a number."""
     original: str | None = None
@@ -773,6 +798,7 @@ class Location(msgspec.Struct):
 
     @classmethod
     def from_str(cls, location: str) -> list[Location]:
+        """Parse a location code into its components."""
         locations: list[str] = []
 
         for raw in location.split(","):
@@ -802,9 +828,11 @@ class Location(msgspec.Struct):
         return [cls(campus="", building="", floor="", room="", original=location)]
 
     def __str__(self) -> str:
+        """The original location code, if it parsed cleanly."""
         return f"{self.campus}.{self.building}{self.floor}{self.room}"
 
     def pretty_string(self, include_original: bool = False) -> str:
+        """A human-readable description of the location."""
         building_name = BUILDINGS[self.campus].get(self.building, "[unknown]")
         return (
             f"{self.floor}.{self.room}, "

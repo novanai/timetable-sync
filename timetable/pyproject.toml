@@ -32,7 +32,6 @@ nox = [
 requires = ["uv_build>=0.14.0,<0.15"]
 build-backend = "uv_build"
 
-
 [tool.ruff]
 include = ["./src/*.py", "noxfile.py"]
 target-version = "py315"
