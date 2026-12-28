@@ -86,3 +86,30 @@ def gather_events(
         final.append(TimeGap(events[-1].end, end.replace(hour=19)))
 
     return final
+
+
+def free_periods(
+    events: list[models.Event],
+    window_start: dt.datetime,
+    window_end: dt.datetime,
+) -> list[TimeGap]:
+    """Compute the free periods within [window_start, window_end) for a room."""
+    intervals = sorted(
+        clipped
+        for clipped in (
+            (max(e.start, window_start), min(e.end, window_end)) for e in events
+        )
+        if clipped[0] < clipped[1]
+    )
+
+    gaps: list[TimeGap] = []
+    cursor = window_start
+    for start, end in intervals:
+        if start > cursor:
+            gaps.append(TimeGap(cursor, start))
+        cursor = max(cursor, end)
+
+    if cursor < window_end:
+        gaps.append(TimeGap(cursor, window_end))
+
+    return gaps
