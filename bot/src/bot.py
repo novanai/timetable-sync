@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
+import datetime as dt
 import logging
 import os
 
@@ -10,10 +10,8 @@ import glide
 import hikari
 import miru
 import parsedatetime
-from timetable.api import API as TimetableAPI
+from timetable.api import API as TimetableAPI  # noqa: N811
 from timetable.cache import ValkeyCache
-from timetable.cns import API as CNSAPI
-from timetable.cns import GroupType
 from timetable.models import BasicCategoryItem, CategoryType, InvalidCodeError
 
 from src.database import Database
@@ -33,9 +31,7 @@ client.set_type_dependency(
 client.load_extensions_from("src/extensions")
 
 
-async def load_all_categories_to_cache(
-    timetable_api: TimetableAPI, cns_api: CNSAPI
-) -> None:
+async def load_all_categories_to_cache(timetable_api: TimetableAPI) -> None:
     for category_type in (
         CategoryType.PROGRAMMES_OF_STUDY,
         CategoryType.MODULES,
@@ -54,16 +50,8 @@ async def load_all_categories_to_cache(
 
     logger.info("loaded all timetable categories")
 
-    for group_type in (GroupType.CLUB, GroupType.SOCIETY):
-        logger.info(f"loading cns category '{group_type.name}'")
 
-        if not (await cns_api.get_group_items(group_type)):
-            await cns_api.fetch_group_items(group_type)
-
-    logger.info("loaded all cns categories")
-
-
-async def populate_cache(timetable_api: TimetableAPI, cns_api: CNSAPI) -> None:
+async def populate_cache(timetable_api: TimetableAPI) -> None:
     client = timetable_api.cache.client
 
     if await client.exists(["cache_ready"]):
@@ -74,25 +62,23 @@ async def populate_cache(timetable_api: TimetableAPI, cns_api: CNSAPI) -> None:
         "cache_loading",
         "1",
         conditional_set=glide.ConditionalChange.ONLY_IF_DOES_NOT_EXIST,
-        expiry=glide.ExpirySet(glide.ExpiryType.SEC, datetime.timedelta(seconds=150)),
+        expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(seconds=150)),
     )
 
     if got_lock:
         try:
-            await load_all_categories_to_cache(timetable_api, cns_api)
+            await load_all_categories_to_cache(timetable_api)
             await client.set(
                 "cache_ready",
                 "1",
-                expiry=glide.ExpirySet(
-                    glide.ExpiryType.SEC, datetime.timedelta(days=1)
-                ),
+                expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(days=1)),
             )
         finally:
             await client.delete(["cache_loading"])
         return
     logger.info("waiting for cache")
 
-    while not await client.exists(["cache_ready"]):
+    while not await client.exists(["cache_ready"]):  # noqa: ASYNC110
         await asyncio.sleep(0.2)
 
     logger.info("cache ready")
@@ -105,12 +91,10 @@ async def startup_hook(client: arc.GatewayClient) -> None:
         os.environ["VALKEY_HOST"], int(os.environ["VALKEY_PORT"])
     )
     timetable_api = TimetableAPI(valkey_cache)
-    cns_api = CNSAPI(os.environ["CNS_ADDRESS"], valkey_cache)
 
-    await populate_cache(timetable_api, cns_api)
+    await populate_cache(timetable_api)
 
     client.set_type_dependency(TimetableAPI, timetable_api)
-    client.set_type_dependency(CNSAPI, cns_api)
 
     db = Database(
         host=os.environ["POSTGRES_HOST"],
@@ -125,6 +109,16 @@ async def startup_hook(client: arc.GatewayClient) -> None:
         Database,
         db,
     )
+
+
+@client.add_shutdown_hook
+@client.inject_dependencies
+async def shutdown_hook(client: arc.GatewayClient) -> None:
+    timetable_api = client.get_type_dependency(TimetableAPI)
+    await timetable_api.cache.client.close()
+
+    db = client.get_type_dependency(Database)
+    await db.stop()
 
 
 @bot.listen(hikari.ExceptionEvent)
