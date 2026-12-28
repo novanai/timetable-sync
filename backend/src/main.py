@@ -1,24 +1,30 @@
 import asyncio
-import datetime
+import datetime as dt
 import logging
 import os
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator, Awaitable, Callable
 
+import aiohttp
 import glide
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from rubric import RubricAPI
+from rubric.cache import ValkeyCache as RubricValkeyCache
 from timetable.api import API as TimetableAPI  # noqa: N811
 from timetable.cache import ValkeyCache
 from timetable.models import BasicCategoryItem, CategoryType
 
 from src import metrics
 from src.metrics import router as metrics_router
+from src.v3.routes import rubric_router as v3_rubric_router
 from src.v3.routes import timetable_router as v3_timetable_router
 
 logger = logging.getLogger(__name__)
 
 CACHE_READY = asyncio.Event()
+
+UNIVERSITY_DOMAIN = "dcustudentlife"
 
 
 async def load_all_categories_to_cache(timetable_api: TimetableAPI) -> None:
@@ -53,7 +59,7 @@ async def populate_cache(timetable_api: TimetableAPI) -> None:
         "cache_loading",
         "1",
         conditional_set=glide.ConditionalChange.ONLY_IF_DOES_NOT_EXIST,
-        expiry=glide.ExpirySet(glide.ExpiryType.SEC, datetime.timedelta(seconds=150)),
+        expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(seconds=150)),
     )
 
     if got_lock:
@@ -62,9 +68,7 @@ async def populate_cache(timetable_api: TimetableAPI) -> None:
             await client.set(
                 "cache_ready",
                 "1",
-                expiry=glide.ExpirySet(
-                    glide.ExpiryType.SEC, datetime.timedelta(days=1)
-                ),
+                expiry=glide.ExpirySet(glide.ExpiryType.SEC, dt.timedelta(days=1)),
             )
 
             CACHE_READY.set()
@@ -87,14 +91,21 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         os.environ["VALKEY_HOST"], int(os.environ["VALKEY_PORT"])
     )
     timetable_api = TimetableAPI(valkey_cache)
+    rubric_api = RubricAPI(
+        aiohttp.ClientSession(),
+        UNIVERSITY_DOMAIN,
+        cache=RubricValkeyCache(valkey_cache.client),
+    )
 
     await populate_cache(timetable_api)
 
     app.state.timetable_api = timetable_api
+    app.state.rubric_api = rubric_api
 
     yield
 
     await timetable_api.session.close()
+    await rubric_api.session.close()
 
 
 OPENAPI_TAGS = [
@@ -109,6 +120,7 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 app.include_router(v3_timetable_router, prefix="/api/v3", tags=["v3"])
+app.include_router(v3_rubric_router, prefix="/api/v3", tags=["v3"])
 app.include_router(metrics_router, prefix="/api", tags=["metrics"])
 
 ORIGINS = [
