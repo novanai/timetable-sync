@@ -19,6 +19,7 @@ import "@mantine/core/styles.css";
 // ‼️ Mantine styles must be imported in this order: core, then dates, then schedule.
 import "@mantine/dates/styles.css";
 import "@mantine/schedule/styles.css";
+import "./app.css";
 import { useState } from "react";
 import {
     isRouteErrorResponse,

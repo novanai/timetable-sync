@@ -13,18 +13,19 @@ import {
     IconPresentation,
     IconTools,
     IconUser,
+    IconUsers,
     IconUsersGroup,
     IconX,
 } from "@tabler/icons-react";
 import dayjs from "dayjs";
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import SearchSelect from "~/components/SearchSelect";
+import CategorySelects from "~/components/CategorySelects";
 import {
     emptySelections,
     fetchCalendarEvents,
     fetchCategoryItemLabel,
-    searchCategoryItems,
+    selectionsToParams,
     TIMETABLE_CATEGORIES,
     type CategoryId,
     type Option,
@@ -60,27 +61,102 @@ const DIMMED_EVENT_LINE_STYLE: CSSProperties = {
     flexShrink: 0,
 };
 
-// Geometry constants for computing how many title lines fit in an event block.
-// An event block's height is its duration × the view's slot height; the library
-// gives the root 1px of padding per side, and the inner element 3px of vertical
-// padding, setting a 0.75rem (12px) font. Overflow clips at the inner element's
-// padding box, i.e. the slot height minus 2px. The title gets an explicit 16px
-// line height (1.33em) so descenders (p, q, y) fit their line boxes even with
-// fallback fonts, and both title and meta lines are flex-shrink: 0 so the
-// browser can't squeeze them. The line budget math matches this layout.
-const WEEK_SLOT_HEIGHT_PX = 60; // passed as WeekView's `slotHeight`
-const DAY_SLOT_HEIGHT_PX = 64; // DayView's default 1-hour slot height
+// Layout constants for event blocks. The metadata layout is fixed at 2 / 1 / 1:
+// the title line-clamps to at most TITLE_MAX_LINES lines, and time and location
+// are each a single line (the location ellipsises when the column is too narrow;
+// its full text stays available via the hover tooltip and the details modal).
+// The smallest block (1 hour = 64px slot, 62px clip box after the library's 1px
+// root padding) fits 2×16px title lines + 2×11px meta lines = 54px with room to
+// spare, so nothing ever clips. The title gets an explicit 16px line height
+// (1.33em) so descenders (p, q, y) fit their line boxes even with fallback
+// fonts, and title and meta lines are flex-shrink: 0 so the browser can't
+// squeeze them.
 const EVENT_FONT_PX = 12;
 const TITLE_LINE_HEIGHT_PX = 16;
-const META_LINE_HEIGHT_PX = 11; // DIMMED_EVENT_LINE_STYLE: 0.6875rem × line-height 1
-const EVENT_CLIP_ALLOWANCE_PX = 2; // the root's 1px padding per side
+const TITLE_MAX_LINES = 2;
 
-/** How many whole title lines fit above the two pinned metadata lines (time and
- *  location) in an event block of the given duration. At least 1, so a very
- *  short event still shows the title. */
-function titleLineBudget(durationMinutes: number, slotHeightPx: number): number {
-    const clipPx = (durationMinutes / 60) * slotHeightPx - EVENT_CLIP_ALLOWANCE_PX;
-    return Math.max(1, Math.floor((clipPx - 2 * META_LINE_HEIGHT_PX) / TITLE_LINE_HEIGHT_PX));
+/** A labelled row in the event-details modal (icon + "Label: value"). */
+function DetailRow({
+    icon: Icon,
+    label,
+    children,
+}: {
+    icon: typeof IconX;
+    label: string;
+    children: ReactNode;
+}) {
+    return (
+        <Group gap="sm" align="flex-start" wrap="nowrap">
+            <Icon size={16} style={{ marginTop: 3, flexShrink: 0 }} />
+            <Text size="sm">
+                <b>{label}:</b> {children}
+            </Text>
+        </Group>
+    );
+}
+
+/** Body rendered inside each calendar event block: the title, then the time and
+ *  location lines (flex column, full height). The layout is fixed at 2 / 1 / 1 —
+ *  the title line-clamps to at most TITLE_MAX_LINES lines, and time and location
+ *  are each a single line, so every block shows the same metadata shape and the
+ *  smallest one still fits it all (see the layout constants above).
+ *  `isWeek` also picks the location field: the short
+ *  room code in the narrow week-view columns vs. the full name in day view.
+ *  The block's background is a light tint of the event hue, whose matching
+ *  "light-color" text can be too close to it in light mode — so use the
+ *  theme's plain text colour instead. */
+function renderEventBody(isWeek: boolean) {
+    return (event: ScheduleEventData) => {
+        const timetableEvent = event as TimetableScheduleEvent;
+        const extras = timetableEvent.payload?.resource.extras;
+        const activity = activityTypeOf(timetableEvent);
+        const activityMeta = activity ? ACTIVITY_TYPE_META[activity] : undefined;
+        const location = isWeek ? extras?.location : extras?.location_long;
+        const start = dayjs(event.start);
+        const timeRange = `${start.format("HH:mm")}-${dayjs(event.end).format("HH:mm")}`;
+
+        return (
+            <span
+                style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    height: "100%",
+                    color: "var(--mantine-color-text)",
+                }}
+            >
+                <span
+                    style={{
+                        display: "-webkit-box",
+                        WebkitLineClamp: TITLE_MAX_LINES,
+                        WebkitBoxOrient: "vertical",
+                        overflow: "hidden",
+                        whiteSpace: "normal",
+                        wordBreak: "break-word",
+                        lineHeight: TITLE_LINE_HEIGHT_PX / EVENT_FONT_PX,
+                        flexShrink: 0,
+                    }}
+                >
+                    {activityMeta && (
+                        <activityMeta.icon
+                            size={11}
+                            style={{ verticalAlign: "-1px", marginRight: 2 }}
+                        />
+                    )}
+                    {event.title}
+                </span>
+                <span style={DIMMED_EVENT_LINE_STYLE}>{timeRange}</span>
+                {location && (
+                    // One line by design: the layout truncates locations rather
+                    // than letting them wrap, keeping every block's metadata at
+                    // exactly two lines. The full text stays available via the
+                    // hover tooltip and the details modal.
+                    <span style={DIMMED_EVENT_LINE_STYLE} title={location}>
+                        {location}
+                    </span>
+                )}
+            </span>
+        );
+    };
 }
 
 export function meta(_args: Route.MetaArgs) {
@@ -145,9 +221,9 @@ export default function Timetable() {
                 const next = new URLSearchParams(prev);
                 for (const { id } of TIMETABLE_CATEGORIES) {
                     next.delete(id);
-                    for (const { value } of selections[id]) {
-                        next.append(id, value);
-                    }
+                }
+                for (const [key, value] of selectionsToParams(selections)) {
+                    next.append(key, value);
                 }
                 next.set("date", date);
                 return next;
@@ -191,86 +267,13 @@ export default function Timetable() {
         };
     }, [selections]);
 
-    const updateSelection = useCallback(
-        (id: CategoryId) => (options: readonly Option[]) =>
-            setSelections((prev) => ({ ...prev, [id]: options })),
-        []
-    );
-
-    // Stable per-category option loaders (SearchSelect re-fetches whenever its
-    // loadOptions reference changes, so these are memoised once).
-    const loadOptions = useMemo(() => {
-        const loaders = {} as Record<CategoryId, (query: string) => Promise<Option[]>>;
-        for (const { id } of TIMETABLE_CATEGORIES) {
-            loaders[id] = (query) => searchCategoryItems(id, query);
-        }
-        return loaders;
-    }, []);
+    const updateSelection = (id: CategoryId, options: readonly Option[]) =>
+        setSelections((prev) => ({ ...prev, [id]: options }));
 
     // The schedule views hand back their generic event type; ours just carries
     // the raw API payload, so cast once at the boundary.
     const handleEventClick = (event: ScheduleEventData) =>
         setSelectedEvent(event as TimetableScheduleEvent);
-
-    // Body rendered inside each calendar event block: the title, then time and
-    // location lines pinned to the bottom of the block (flex column, full
-    // height). The title wraps into as many lines as the block can fit above
-    // the metadata — line-clamped to a whole-line budget derived from the
-    // event's duration, so 1-hour events show ~2 lines and 2-hour events can
-    // show the full title. `isWeek` also picks the location field: the short
-    // room code in the narrow week-view columns vs. the full name in day view.
-    // The block's background is a light tint of the event hue, whose matching
-    // "light-color" text can be too close to it in light mode — so use the
-    // theme's plain text colour instead.
-    const renderEventBody = useCallback(
-        (isWeek: boolean) =>
-            (event: ScheduleEventData) => {
-                const timetableEvent = event as TimetableScheduleEvent;
-                const extras = timetableEvent.payload?.resource.extras;
-                const activity = activityTypeOf(timetableEvent);
-                const activityMeta = activity ? ACTIVITY_TYPE_META[activity] : undefined;
-                const location = isWeek ? extras?.location : extras?.location_long;
-                const start = dayjs(event.start);
-                const timeRange = `${start.format("HH:mm")}-${dayjs(event.end).format("HH:mm")}`;
-                const slotHeightPx = isWeek ? WEEK_SLOT_HEIGHT_PX : DAY_SLOT_HEIGHT_PX;
-                const titleLines = titleLineBudget(dayjs(event.end).diff(start, "minute"), slotHeightPx);
-
-                return (
-                    <span
-                        style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            height: "100%",
-                            color: "var(--mantine-color-text)",
-                        }}
-                    >
-                        <span
-                            style={{
-                                display: "-webkit-box",
-                                WebkitLineClamp: titleLines,
-                                WebkitBoxOrient: "vertical",
-                                overflow: "hidden",
-                                whiteSpace: "normal",
-                                wordBreak: "break-word",
-                                lineHeight: TITLE_LINE_HEIGHT_PX / EVENT_FONT_PX,
-                                flexShrink: 0,
-                            }}
-                        >
-                            {activityMeta && (
-                                <activityMeta.icon
-                                    size={11}
-                                    style={{ verticalAlign: "-1px", marginRight: 2 }}
-                                />
-                            )}
-                            {event.title}
-                        </span>
-                        <span style={DIMMED_EVENT_LINE_STYLE}>{timeRange}</span>
-                        {location && <span style={DIMMED_EVENT_LINE_STYLE}>{location}</span>}
-                    </span>
-                );
-            },
-        []
-    );
 
     // The view level to render: the user's choice if they clicked one of the
     // day/week/month/year buttons, otherwise day on mobile and week otherwise.
@@ -296,7 +299,6 @@ export default function Timetable() {
                 endTime="19:00:00"
                 startScrollTime="08:00:00"
                 withAllDaySlot={false}
-                slotHeight={DAY_SLOT_HEIGHT_PX}
                 onEventClick={handleEventClick}
                 renderEventBody={renderEventBody(false)}
             />
@@ -309,7 +311,6 @@ export default function Timetable() {
                 startScrollTime="08:00:00"
                 withAllDaySlots={false}
                 highlightToday
-                slotHeight={WEEK_SLOT_HEIGHT_PX}
                 onEventClick={handleEventClick}
                 renderEventBody={renderEventBody(true)}
             />
@@ -328,22 +329,59 @@ export default function Timetable() {
         ? ACTIVITY_TYPE_META[activityTypeOf(selectedEvent) ?? ""]
         : undefined;
 
+    // The modal's detail rows, data-driven: build them, drop the empty ones,
+    // and render each with a divider between.
+    type ModalRow = { icon: typeof IconX; label: string; value: ReactNode };
+    const resource = selectedEvent?.payload?.resource;
+    const extras = resource?.extras;
+    const modalRows: ModalRow[] = selectedEvent
+        ? (
+            [
+                selectedActivityMeta && {
+                  icon: selectedActivityMeta.icon,
+                  label: "Type",
+                  value: selectedActivityMeta.label,
+              },
+              resource?.group_name && {
+                  icon: IconUsers,
+                  label: "Group",
+                  value: resource.group_name,
+              },
+              {
+                  icon: IconClock,
+                  label: "Time",
+                  value: (
+                      <>
+                          {dayjs(selectedEvent.start).format("HH:mm")}-
+                          {dayjs(selectedEvent.end).format("HH:mm")}{" "}
+                          {dayjs(selectedEvent.start).format("ddd, D MMM YYYY")}
+                      </>
+                  ),
+              },
+              extras?.location_long && { icon: IconMapPin, label: "Location", value: extras.location_long },
+              extras?.description && {
+                  icon: IconFileText,
+                  label: "Details",
+                  value: extras.description,
+              },
+              resource?.staff_member && {
+                  icon: IconUser,
+                  label: "Staff",
+                  value: resource.staff_member,
+              },
+              resource?.weeks && {
+                  icon: IconCalendarWeek,
+                  label: "Weeks",
+                  value: formatWeeks(resource.weeks),
+              },
+            ] as (ModalRow | false | undefined)[]
+            ).filter((row): row is ModalRow => row != null)
+        : [];
+
     return (
         <Container size="md">
             <Stack gap="md" mb="md">
-                {TIMETABLE_CATEGORIES.map(({ id, label }) => (
-                    <SearchSelect
-                        key={id}
-                        name={`select-${id}`}
-                        label={label}
-                        placeholder={`Choose ${id}s...`}
-                        searchNoun={id}
-                        loadOptions={loadOptions[id]}
-                        value={selections[id]}
-                        onChange={updateSelection(id)}
-                        closeOnSelect
-                    />
-                ))}
+                <CategorySelects selections={selections} onChange={updateSelection} />
                 {hasSelections && (
                     <Group gap="sm" wrap="nowrap">
                         <Button
@@ -400,72 +438,14 @@ export default function Timetable() {
                     // Extra top padding: the header (title) sits flush against
                     // the first detail row otherwise.
                     <Stack gap="xs" pt="md">
-                        {selectedActivityMeta && (
-                            <>
-                                <Group gap="sm" align="flex-start" wrap="nowrap">
-                                    <selectedActivityMeta.icon
-                                        size={16}
-                                        style={{ marginTop: 3, flexShrink: 0 }}
-                                    />
-                                    <Text size="sm">
-                                        <b>Type:</b> {selectedActivityMeta.label}
-                                    </Text>
-                                </Group>
-                                <Divider />
-                            </>
-                        )}
-                        <Group gap="sm" align="flex-start" wrap="nowrap">
-                            <IconClock size={16} style={{ marginTop: 3, flexShrink: 0 }} />
-                            <Text size="sm">
-                                <b>Time:</b>{" "}
-                                {dayjs(selectedEvent.start).format("HH:mm")}-
-                                {dayjs(selectedEvent.end).format("HH:mm")} •{" "}
-                                {dayjs(selectedEvent.start).format("dddd, D MMMM YYYY")}
-                            </Text>
-                        </Group>
-                        <Divider />
-                        <Group gap="sm" align="flex-start" wrap="nowrap">
-                            <IconMapPin size={16} style={{ marginTop: 3, flexShrink: 0 }} />
-                            <Text size="sm">
-                                <b>Location:</b>{" "}
-                                {selectedEvent.payload?.resource.extras?.location_long}
-                            </Text>
-                        </Group>
-                        {selectedEvent.payload?.resource.extras?.description && (
-                            <>
-                                <Divider />
-                                <Group gap="sm" align="flex-start" wrap="nowrap">
-                                    <IconFileText size={16} style={{ marginTop: 3, flexShrink: 0 }} />
-                                    <Text size="sm">
-                                        <b>Details:</b>{" "}
-                                        {selectedEvent.payload.resource.extras.description}
-                                    </Text>
-                                </Group>
-                            </>
-                        )}
-                        {selectedEvent.payload?.resource.staff_member && (
-                            <>
-                                <Divider />
-                                <Group gap="sm" align="flex-start" wrap="nowrap">
-                                    <IconUser size={16} style={{ marginTop: 3, flexShrink: 0 }} />
-                                    <Text size="sm">
-                                        <b>Staff:</b> {selectedEvent.payload.resource.staff_member}
-                                    </Text>
-                                </Group>
-                            </>
-                        )}
-                        {selectedEvent.payload?.resource.weeks && (
-                            <>
-                                <Divider />
-                                <Group gap="sm" align="flex-start" wrap="nowrap">
-                                    <IconCalendarWeek size={16} style={{ marginTop: 3, flexShrink: 0 }} />
-                                    <Text size="sm">
-                                        <b>Weeks:</b>{" "}
-                                        {formatWeeks(selectedEvent.payload.resource.weeks)}
-                                    </Text>
-                                </Group>
-                            </>
-                        )}
+                        {modalRows.map((row, index) => (
+                            <Fragment key={row.label}>
+                                {index > 0 && <Divider />}
+                                <DetailRow icon={row.icon} label={row.label}>
+                                    {row.value}
+                                </DetailRow>
+                            </Fragment>
+                        ))}
                     </Stack>
                 )}
             </Modal>

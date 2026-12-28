@@ -1,0 +1,17 @@
+/* Custom styles on top of Mantine's. Mantine exposes stable component
+ * classes (`mantine-<Component>-<part>`), so we hook into those rather than
+ * the hashed CSS-module class names. */
+
+/* Subtle hover affordance on Mantine Schedule's event blocks: the library
+ * already sets `cursor: pointer`, so all that's missing is a visual cue that
+ * the block is interactive. Dim on hover in light mode; brighten in dark mode,
+ * where a darker filter would sink the block into the page background. */
+.mantine-ScheduleEvent-event {
+    transition: filter 120ms ease;
+}
+.mantine-ScheduleEvent-event:hover {
+    filter: brightness(0.96);
+}
+[data-mantine-color-scheme="dark"] .mantine-ScheduleEvent-event:hover {
+    filter: brightness(1.12);
+}

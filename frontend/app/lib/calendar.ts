@@ -7,11 +7,16 @@ import type { ScheduleEventData } from "@mantine/schedule";
 import ColorHashModule from "color-hash";
 import dayjs from "dayjs";
 import "dayjs/locale/en-gb"; // weeks start on Monday
+import type { TimetableEventResource } from "~/lib/api";
 
 dayjs.locale("en-gb");
 
 /** Datetime format used by `@mantine/schedule` event start/end values. */
 const EVENT_TIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
+
+/** Trailing " (Group X)" marker that grouped-tutorial summaries carry; the
+ *  letter is also reported as the event's top-level `group_name`. */
+const GROUP_SUFFIX_RE = /\s*\(Group\s+[A-Z0-9]+\)\s*$/i;
 
 type ColorHashCtor = new (options: {
     lightness: number[];
@@ -54,21 +59,6 @@ export function eventColor(title: string): MantineColor {
     return EVENT_COLORS[Math.min(index, EVENT_COLORS.length - 1)];
 }
 
-type TimetableEventResource = {
-    extras?: {
-        summary?: string;
-        description?: string;
-        location?: string;
-        location_long?: string;
-        /** Parsed event-name segments; `activity_type` is the raw letter (P/L/T/W/S/E). */
-        event_name_data?: { activity_type?: string }[];
-    };
-    start?: string;
-    end?: string;
-    staff_member?: string;
-    weeks?: number[];
-};
-
 /** The activity-type letter of an event (`P`, `L`, `T`, `W`, `S`, `E`), or `null`
  *  when the event name could not be parsed into segments. Mirrors
  *  `timetable.models.ActivityType` in the backend's `timetable` package. */
@@ -84,13 +74,19 @@ export function parseScheduleEvents(data: TimetableEventResource[]): TimetableSc
         const start = resource.start ? dayjs(resource.start) : dayjs();
         // The API sometimes omits the end time; assume an hour-long event.
         const end = resource.end ? dayjs(resource.end) : start.add(1, "hour");
+        // Grouped tutorials append " (Group X)" to their summary; the letter is
+        // reported as the top-level `group_name` and gets its own modal row, so
+        // keep it out of the title (it would eat one of the two clamp lines).
+        const summary = resource.group_name
+            ? (resource.extras?.summary ?? "").replace(GROUP_SUFFIX_RE, "")
+            : (resource.extras?.summary ?? "");
 
         return {
             id: index,
-            title: resource.extras?.summary ?? "",
+            title: summary,
             start: start.format(EVENT_TIME_FORMAT),
             end: end.format(EVENT_TIME_FORMAT),
-            color: eventColor(resource.extras?.summary ?? ""),
+            color: eventColor(summary),
             payload: { resource },
         };
     });
