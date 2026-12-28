@@ -1,7 +1,7 @@
 [project]
-name = "timetable-sync-api"
+name = "timetable"
 description = "API wrapper powering timetable-sync"
-dynamic = ["version"]
+version = "3.0.0"
 requires-python = ">=3.15"
 license = "MIT"
 authors = [{ name = "nova" }]
@@ -10,6 +10,7 @@ dependencies = [
     "icalendar>=7.3.3",
     "msgspec>=0.23.0",
     "rapidfuzz>=4.0.1",
+    "tenacity>=9.0",
     "valkey-glide>=2.7.0",
 ]
 
@@ -26,6 +27,10 @@ dev = [
 nox = [
     "nox>=2026.12.24",
 ]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
 
 [tool.ruff]
 include = ["./src/*.py", "noxfile.py"]
@@ -73,6 +78,7 @@ convention = "numpy"
 
 [tool.uv]
 required-version = "~=0.10"
+default-groups = ["dev", "nox"]
 
 [tool.pyright]
 pythonVersion = "3.15"
