@@ -21,6 +21,12 @@ class InteractionType(enum.Enum):
     RANGE_SET = "rs"
 
 
+MODALS: dict[InteractionType, tuple[str, str, str]] = {
+    InteractionType.COURSE_SET: ("Set Course", "Course code", "e.g. COMSCI1"),
+    InteractionType.MODULE_ADD: ("Add Module", "Module code", "e.g. CSC1003"),
+}
+
+
 @plugin.inject_dependencies
 async def build_response(
     user_id: int, api: api_.API = arc.inject(), db: Database = arc.inject()
@@ -154,20 +160,16 @@ async def on_interaction(
         )
         return
 
-    update_response: bool = False
-
     if isinstance(inter, hikari.ComponentInteraction):
-        if type_ is InteractionType.COURSE_SET:
-            modal = miru.Modal(
-                title="Set Course",
-                custom_id=f"{InteractionType.COURSE_SET.value}-{inter.user.id}",
-            )
+        if type_ in MODALS:
+            title, label, placeholder = MODALS[type_]
+            modal = miru.Modal(title=title, custom_id=inter.custom_id)
             modal.add_item(
                 miru.TextInput(
-                    label="Course code",
-                    placeholder="e.g. COMSCI1",
+                    label=label,
+                    placeholder=placeholder,
                     required=True,
-                    custom_id="course-value",
+                    custom_id="value",
                 )
             )
             await inter.create_modal_response(
@@ -175,94 +177,57 @@ async def on_interaction(
                 modal.custom_id,
                 components=modal,
             )
+            return
 
-        elif type_ is InteractionType.COURSE_REMOVE:
+        if type_ is InteractionType.COURSE_REMOVE:
             async with db.acquire() as conn:
                 await conn.execute(
                     "DELETE FROM default_courses WHERE user_id = $1",
                     inter.user.id,
                 )
-
-            update_response = True
-
-        elif type_ is InteractionType.MODULE_ADD:
-            modal = miru.Modal(
-                title="Add Module",
-                custom_id=f"{InteractionType.MODULE_ADD.value}-{inter.user.id}",
-            )
-            modal.add_item(
-                miru.TextInput(
-                    label="Module code",
-                    placeholder="e.g. CSC1003",
-                    required=True,
-                    custom_id="module-value",
-                )
-            )
-            await inter.create_modal_response(
-                modal.title,
-                modal.custom_id,
-                components=modal,
-            )
-
         elif type_ is InteractionType.MODULE_REMOVE:
             async with db.acquire() as conn:
                 await conn.executemany(
                     "DELETE FROM default_modules WHERE user_id = $1 AND module_id = $2",
                     [(inter.user.id, value) for value in inter.values],
                 )
-            update_response = True
-
-        elif type_ is InteractionType.RANGE_SET:
-            if not inter.values or inter.values[0] not in ("day", "week"):
-                return
+        elif (
+            type_ is InteractionType.RANGE_SET
+            and inter.values
+            and inter.values[0] in ("day", "week")
+        ):
             async with db.acquire() as conn:
                 await conn.execute(
                     "INSERT INTO default_ranges (user_id, range_type) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET range_type = $2",
                     inter.user.id,
                     inter.values[0],
                 )
-            update_response = True
-
+        else:
+            return
     else:
         value = inter.components[0].components[0].value
 
         if type_ is InteractionType.COURSE_SET:
-            results = await utils.resolve_to_category_items(
-                {models.CategoryType.PROGRAMMES_OF_STUDY: [value]}, api
-            )
-            item = results[models.CategoryType.PROGRAMMES_OF_STUDY][0]
-
-            async with db.acquire() as conn:
-                await conn.execute(
-                    "INSERT INTO default_courses (user_id, course_id) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET course_id = $2",
-                    inter.user.id,
-                    str(item.identity),
-                )
-
-            update_response = True
-
+            category_type = models.CategoryType.PROGRAMMES_OF_STUDY
+            sql = "INSERT INTO default_courses (user_id, course_id) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET course_id = $2"
         elif type_ is InteractionType.MODULE_ADD:
-            results = await utils.resolve_to_category_items(
-                {models.CategoryType.MODULES: [value]}, api
-            )
-            item = results[models.CategoryType.MODULES][0]
+            category_type = models.CategoryType.MODULES
+            sql = "INSERT INTO default_modules (user_id, module_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+        else:
+            return
 
-            async with db.acquire() as conn:
-                await conn.execute(
-                    "INSERT INTO default_modules (user_id, module_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                    inter.user.id,
-                    str(item.identity),
-                )
+        results = await utils.resolve_to_category_items({category_type: [value]}, api)
+        item = results[category_type][0]
 
-            update_response = True
+        async with db.acquire() as conn:
+            await conn.execute(sql, inter.user.id, str(item.identity))
 
-    if update_response:
-        embed, view = await build_response(inter.user.id)
-        await inter.create_initial_response(
-            hikari.ResponseType.MESSAGE_UPDATE,
-            embed=embed,
-            components=view,
-        )
+    embed, view = await build_response(inter.user.id)
+    await inter.create_initial_response(
+        hikari.ResponseType.MESSAGE_UPDATE,
+        embed=embed,
+        components=view,
+    )
 
 
 @arc.loader

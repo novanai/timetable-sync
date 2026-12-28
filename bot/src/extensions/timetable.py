@@ -23,6 +23,20 @@ def str_to_datetime(
     return utils_.str_to_datetime(parser, text, include_day)
 
 
+def parse_when(text: str | None, include_day: bool = False) -> dt.datetime | None:
+    """Parse an isoformatted or human-readable datetime; None if invalid."""
+    if text is None:
+        return None
+
+    try:
+        return dt.datetime.fromisoformat(text)
+    except ValueError:
+        pass
+
+    parsed = str_to_datetime(text, include_day=include_day)
+    return parsed[1] if parsed else None
+
+
 async def datetime_autocomplete(
     data: arc.AutocompleteData[arc.GatewayClient, str],
 ) -> dict[str, str]:
@@ -36,6 +50,36 @@ async def datetime_autocomplete(
     name, time = values
 
     return {name: time.isoformat()}
+
+
+async def resolve_range(
+    start_date: dt.datetime,
+    end: str | None,
+    range_: str | None,
+    user_id: int,
+    db: Database,
+) -> tuple[dt.datetime, dt.datetime] | None:
+    """Resolve the query window; None when `end` is invalid."""
+    if range_ is None and end is None:
+        async with db.acquire() as conn:
+            range_row = await conn.fetchrow(
+                "SELECT range_type FROM default_ranges WHERE user_id = $1", user_id
+            )
+        if range_row:
+            range_ = range_row["range_type"]
+
+    if range_ == "week":
+        start_date = start_date - dt.timedelta(days=start_date.weekday())
+        return start_date, start_date + dt.timedelta(weeks=1)
+
+    if end:
+        end_date = parse_when(end, include_day=True)
+        if end_date is None:
+            return None
+    else:
+        end_date = start_date + dt.timedelta(days=1)
+
+    return start_date, end_date
 
 
 @plugin.include
@@ -87,45 +131,22 @@ async def timetable_cmd(
     api: api_.API = arc.inject(),
     db: Database = arc.inject(),
 ) -> None:
-    if start:
-        try:
-            start_date = dt.datetime.fromisoformat(start)
-        except ValueError:
-            date = str_to_datetime(start)
-            start_date = date[1] if date else None
+    if start is not None:
+        start_date = parse_when(start)
+        if start_date is None:
+            await ctx.respond("Invalid start time.", flags=hikari.MessageFlag.EPHEMERAL)
+            return
     else:
         start_date = dt.datetime.now(dt.UTC).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
 
-    if start_date is None:
-        await ctx.respond("Invalid start time.", flags=hikari.MessageFlag.EPHEMERAL)
-        return
-
-    if range_ is None and end is None:
-        async with db.acquire() as conn:
-            range_row = await conn.fetchrow(
-                "SELECT range_type FROM default_ranges WHERE user_id = $1", ctx.user.id
-            )
-        if range_row:
-            range_ = range_row["range_type"]
-
-    if range_ == "week":
-        start_date = start_date - dt.timedelta(days=start_date.weekday())
-        end_date = start_date + dt.timedelta(weeks=1)
-    elif end:
-        try:
-            end_date = dt.datetime.fromisoformat(end)
-        except ValueError:
-            date = str_to_datetime(end, include_day=True)
-            end_date = date[1] if date else None
-    else:
-        range_ = "day"
-        end_date = start_date + dt.timedelta(days=1)
-
-    if end_date is None:
+    range_result = await resolve_range(start_date, end, range_, ctx.user.id, db)
+    if range_result is None:
         await ctx.respond("Invalid end time.", flags=hikari.MessageFlag.EPHEMERAL)
         return
+
+    start_date, end_date = range_result
 
     if end_date < start_date:
         await ctx.respond(
@@ -287,16 +308,11 @@ def resolve_building(query: str) -> list[tuple[str, str]]:
 
 def resolve_day(date: str | None) -> dt.date | None:
     """Resolve a user-supplied date query into a date; None if invalid."""
-    if not date:
+    if date is None:
         return dt.datetime.now(dt.UTC).date()
 
-    try:
-        return dt.datetime.fromisoformat(date).date()
-    except ValueError:
-        pass
-
-    parsed = str_to_datetime(date)
-    return parsed[1].date() if parsed else None
+    parsed = parse_when(date)
+    return parsed.date() if parsed else None
 
 
 def room_status(
@@ -378,7 +394,8 @@ async def freerooms_cmd(
     # The API omits entries for rooms with no events, so map by identity.
     timetables_by_identity = {timetable.identity: timetable for timetable in timetables}
 
-    def floor_rank(floor: str) -> tuple[int, str]:
+    def floor_rank(campus_floor: tuple[str, str]) -> tuple[int, str]:
+        floor = campus_floor[1]
         if floor == "B":
             return (0, floor)
         if floor == "G":
@@ -386,9 +403,6 @@ async def freerooms_cmd(
         if floor.isdigit():
             return (2, floor.zfill(4))
         return (3, floor)
-
-    def campus_floor_rank(campus_floor: tuple[str, str]) -> tuple[int, str]:
-        return floor_rank(campus_floor[1])
 
     lines_by_floor: dict[tuple[str, str], list[str]] = {}
     for item in items:
@@ -412,7 +426,7 @@ async def freerooms_cmd(
     )
     embed = hikari.Embed(description=f"**{labels}** — {day.strftime('%A %d %b')}")
 
-    for campus_floor in sorted(lines_by_floor, key=campus_floor_rank):
+    for campus_floor in sorted(lines_by_floor, key=floor_rank):
         campus, floor = campus_floor
         title = (
             f"Floor {floor}"
